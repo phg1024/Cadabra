@@ -56,10 +56,23 @@ internal static class Ui
         Brush("AccentTextFillColorSecondaryBrush", C(accent));
         Brush("TextOnAccentFillColorPrimaryBrush", C(onAccent));
         Brush("AccentControlElevationBorderBrush", C(accent));
-        app.Resources["SystemAccentColor"] = C(accent);
-        app.Resources["SystemAccentColorLight1"] = C(Look.Accent);
-        app.Resources["SystemAccentColorLight2"] = C(Look.AccentDark);
-        app.Resources["SystemAccentColorDark1"] = C(Look.Accent);
+        // The accent's ramp (the brand Accent in the middle), for whatever Fluent derives from it.
+        var ramp = new (string Key, int Rgb)[]
+        {
+            ("SystemAccentColorDark3", 0x2E2470), ("SystemAccentColorDark2", 0x3F33A8), ("SystemAccentColorDark1", 0x5546DC),
+            ("SystemAccentColor", 0x6A5CF5), ("SystemAccentColorLight1", 0x8577FF), ("SystemAccentColorLight2", 0x9B8CFF), ("SystemAccentColorLight3", 0xBDB2FF),
+        };
+        foreach (var (key, rgb) in ramp) app.Resources[key] = WM.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        // Accent buttons have colors of their own.
+        Brush("AccentButtonBackground", C(accent));
+        Brush("AccentButtonBackgroundPointerOver", C(accent, 0xE6));
+        Brush("AccentButtonBackgroundPressed", C(accent, 0xCC));
+        Brush("AccentButtonForeground", C(onAccent));
+        Brush("AccentButtonForegroundPointerOver", C(onAccent));
+        Brush("AccentButtonForegroundPressed", C(onAccent, 0xCC));
+        Brush("AccentButtonBorderBrush", C(accent));
+        Brush("AccentButtonBorderBrushPointerOver", C(accent));
+        Brush("AccentButtonBorderBrushPressed", C(accent));
     }
 
     /// <summary>Makes <paramref name="window"/> a Cadabra window: icon, keyboard from the WinForms loop, rounded corners.</summary>
@@ -561,11 +574,23 @@ internal sealed class HistoryWindow : W.Window
 
         var top = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 12) };
         var title = Ui.Text(S.T("历史记录", "History"), 28, strong: true);
-        WC.DockPanel.SetDock(search, WC.Dock.Right);
+        // The search box, with a magnifier and a hint while it's empty.
+        var hint = Ui.Text(S.T("搜索", "Search"), 14, secondary: true);
+        hint.IsHitTestVisible = false;
+        hint.Margin = new W.Thickness(34, 0, 0, 0);
+        hint.VerticalAlignment = W.VerticalAlignment.Center;
+        var magnifier = Ui.Glyph("\uE721", 14);
+        magnifier.IsHitTestVisible = false;
+        magnifier.Margin = new W.Thickness(11, 0, 0, 0);
+        search.Padding = new W.Thickness(30, 5, 8, 6);
         search.VerticalAlignment = W.VerticalAlignment.Center;
-        search.SetValue(WC.Primitives.TextBoxBase.IsUndoEnabledProperty, true);
-        search.TextChanged += (_, _) => Fill();
-        top.Children.Add(search);
+        search.TextChanged += (_, _) => { hint.Visibility = search.Text.Length == 0 ? W.Visibility.Visible : W.Visibility.Collapsed; Fill(); };
+        var box = new WC.Grid { VerticalAlignment = W.VerticalAlignment.Center };
+        box.Children.Add(search);
+        box.Children.Add(magnifier);
+        box.Children.Add(hint);
+        WC.DockPanel.SetDock(box, WC.Dock.Right);
+        top.Children.Add(box);
         top.Children.Add(title);
         root.Children.Add(top);
 
