@@ -29,6 +29,8 @@ internal sealed class HotkeyMonitor : IDisposable
     Native.HookProc? proc;   // kept alive while the hook exists
     bool held, editHeld;
     readonly ManualResetEventSlim started = new();
+    readonly AutoResetEvent defuse = new(false);
+    bool stopping;
 
     public bool IsRunning => hook != IntPtr.Zero;
 
@@ -43,6 +45,8 @@ internal sealed class HotkeyMonitor : IDisposable
         if (thread != null) return IsRunning;
         thread = new Thread(Run) { IsBackground = true, Name = "Cadabra keyboard hook" };
         thread.Start();
+        new Thread(() => { while (defuse.WaitOne() && !stopping) TextInjector.DefuseAlt(); })
+            { IsBackground = true, Name = "Cadabra Alt", Priority = ThreadPriority.AboveNormal }.Start();
         started.Wait(TimeSpan.FromSeconds(5));
         return IsRunning;
     }
@@ -62,6 +66,8 @@ internal sealed class HotkeyMonitor : IDisposable
     public void Dispose()
     {
         if (thread == null) return;
+        stopping = true;
+        defuse.Set();
         Native.PostThreadMessage(threadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         thread.Join(1000);
         thread = null;
@@ -103,9 +109,10 @@ internal sealed class HotkeyMonitor : IDisposable
         {
             isHeld = true;
             // Alt pressed and released on its own opens the app's menu, which then eats the next key (a
-            // backspace of the live text, say). The harmless key that makes it a chord goes in right here,
-            // before the release can: from the UI thread it was late whenever that thread was busy.
-            if (vk is 0xA4 or 0xA5) TextInjector.DefuseAlt();
+            // backspace of the live text, say). The harmless key that makes it a chord must come after this
+            // press and before its release: sent from inside the hook it can overtake the press, and from the
+            // UI thread it was late whenever that thread was busy, so a thread of its own sends it.
+            if (vk is 0xA4 or 0xA5) defuse.Set();
             Post(onDown);
         }
         else if (up && isHeld) { isHeld = false; Post(onUp); }
