@@ -5,50 +5,63 @@ import Foundation
 /// A Qwen model that Cadabra can download for correction. Pinned to one Hugging Face revision and
 /// checked against its SHA-256 after downloading.
 enum CorrectionModel: String, CaseIterable, Identifiable {
-    case qwen36bA3B, qwen4B
+    case qwen4A3B, qwen36bA3B, qwen4B
 
     var id: String { rawValue }
 
-    var fileName: String {
+    /// One file of a model: llama.cpp splits big ones (…-00001-of-00002.gguf), loaded from the first with
+    /// the others next to it.
+    struct Part {
+        let name: String
+        let sha256: String
+        let bytes: Int64
+    }
+
+    var parts: [Part] {
         switch self {
-        case .qwen36bA3B: "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"
-        case .qwen4B: "Qwen3.5-4B-Q4_K_M.gguf"
+        case .qwen4A3B: [
+            Part(name: "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+                 sha256: "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8", bytes: 24_719_106_144),
+            Part(name: "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+                 sha256: "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", bytes: 11_520_258_240),
+        ]
+        case .qwen36bA3B: [Part(name: "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+                                sha256: "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61", bytes: 22_134_528_992)]
+        case .qwen4B: [Part(name: "Qwen3.5-4B-Q4_K_M.gguf",
+                            sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", bytes: 2_740_937_888)]
         }
     }
 
-    var url: URL {
+    /// Where a part is downloaded from: pinned to one Hugging Face revision.
+    func url(of part: Part) -> URL {
         switch self {
-        case .qwen36bA3B: URL(string: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/\(fileName)")!
-        case .qwen4B: URL(string: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/\(fileName)")!
+        case .qwen4A3B: URL(string: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-Q4_K_XL/\(part.name)")!
+        case .qwen36bA3B: URL(string: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/\(part.name)")!
+        case .qwen4B: URL(string: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/\(part.name)")!
         }
     }
 
-    var sha256: String {
-        switch self {
-        case .qwen36bA3B: "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61"
-        case .qwen4B: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
-        }
-    }
+    /// The file llama.cpp is pointed at.
+    var fileName: String { parts[0].name }
 
-    var bytes: Int64 {
-        switch self {
-        case .qwen36bA3B: 22_134_528_992
-        case .qwen4B: 2_740_937_888
-        }
-    }
+    var bytes: Int64 { parts.reduce(0) { $0 + $1.bytes } }
 
     var title: String {
         let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         switch self {
-        case .qwen36bA3B: return t("Qwen3.6 35B-A3B（\(size)，更准，需要 48GB 以上内存）", "Qwen3.6 35B-A3B (\(size), more accurate, needs 48 GB of memory or more)")
+        case .qwen4A3B: return t("Qwen4 35B-A3B（\(size)，最准，需要 64GB 以上内存）", "Qwen4 35B-A3B (\(size), the most accurate, needs 64 GB of memory or more)")
+        case .qwen36bA3B: return t("Qwen3.6 35B-A3B（\(size)，需要 48GB 以上内存）", "Qwen3.6 35B-A3B (\(size), needs 48 GB of memory or more)")
         case .qwen4B: return t("Qwen3.5 4B（\(size)，适合内存较小的 Mac）", "Qwen3.5 4B (\(size), for Macs with less memory)")
         }
     }
 
-    /// The bigger model when this Mac has room for it. (Its 2-bit file corrected as well on 691 saved dictations
-    /// in half the memory, but stopped applying a learned word that is also a common one: 对应 → dwin.)
-    static var recommended: CorrectionModel {
-        ProcessInfo.processInfo.physicalMemory >= 48 << 30 ? .qwen36bA3B : .qwen4B
+    /// The biggest model this Mac has room for. Qwen4 (36 GB) needs 64 GB: Metal can use only about three
+    /// quarters of the memory. (Qwen3.6's 2-bit file corrected as well on 691 saved dictations in half the
+    /// memory, but stopped applying a learned word that is also a common one: 对应 → dwin.)
+    static var recommended: CorrectionModel { recommended(memory: ProcessInfo.processInfo.physicalMemory) }
+
+    static func recommended(memory: UInt64) -> CorrectionModel {
+        memory >= 64 << 30 ? .qwen4A3B : memory >= 48 << 30 ? .qwen36bA3B : .qwen4B
     }
 
     /// The saved choice; "qwen35bA3B" was the bigger model until 1.4.3.
@@ -65,7 +78,14 @@ enum CorrectionModel: String, CaseIterable, Identifiable {
         return Self.directory.appendingPathComponent(fileName)
     }
 
-    var isDownloaded: Bool { FileManager.default.fileExists(atPath: localURL.path) }
+    func localURL(of part: Part) -> URL { Self.directory.appendingPathComponent(part.name) }
+
+    /// The parts still to download.
+    var missing: [Part] { parts.filter { !FileManager.default.fileExists(atPath: localURL(of: $0).path) } }
+
+    var isDownloaded: Bool {
+        ProcessInfo.processInfo.environment["CADABRA_LLM_MODEL"] != nil ? FileManager.default.fileExists(atPath: localURL.path) : missing.isEmpty
+    }
 }
 
 /// Optional second pass that fixes misheard words from the sentence's context: a Qwen model run in
@@ -111,11 +131,11 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     /// Unused this long, the model is unloaded (it holds many GB) until the next recording.
     static let restAfter: TimeInterval = 15 * 60
 
-    /// Only a model that takes more than a quarter of the memory is put to rest: loading many GB again
+    /// Only a model that takes more than a third of the memory is put to rest: loading many GB again
     /// stalls the whole Mac for seconds, just when the user starts talking, which is worth avoiding
     /// wherever the memory can be spared.
     static func rests(modelBytes: UInt64, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Bool {
-        modelBytes > memory / 4
+        modelBytes > memory / 3
     }
 
     private let queue = DispatchQueue(label: "Cadabra.llm", qos: .userInitiated)
@@ -140,7 +160,7 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
             return
         }
         if case .downloading = state {
-            if download?.taskDescription == choice.rawValue { return }
+            if Self.part(of: download?.taskDescription)?.model == choice { return }
             cancelDownload()   // the user picked another model meanwhile
         }
         guard choice.isDownloaded else {
@@ -178,8 +198,7 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     /// Main thread.
     func scheduleRest() {
         rest?.cancel()
-        let size = (try? wanted?.localURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-        guard Self.rests(modelBytes: UInt64(size)) else { return }
+        guard let wanted, Self.rests(modelBytes: UInt64(wanted.bytes)) else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.state == .ready else { return }
             self.state = .resting
@@ -193,9 +212,25 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     func startDownload(_ choice: CorrectionModel) {
         cancelDownload()
         state = .downloading(0)
-        download = session.downloadTask(with: choice.url)
-        download?.taskDescription = choice.rawValue
+        downloadNext(choice)
+    }
+
+    /// The next part of `choice` still missing; with none left, the model is loaded. Main thread.
+    private func downloadNext(_ choice: CorrectionModel) {
+        guard let part = choice.missing.first, let index = choice.parts.firstIndex(where: { $0.name == part.name }) else {
+            if let wanted { configure(enabled: true, model: wanted) } else { state = .off }
+            return
+        }
+        download = session.downloadTask(with: choice.url(of: part))
+        download?.taskDescription = "\(choice.rawValue)#\(index)"
         download?.resume()
+    }
+
+    /// Which model and part a download task is for.
+    private static func part(of description: String?) -> (model: CorrectionModel, index: Int)? {
+        guard let pieces = description?.split(separator: "#"), pieces.count == 2,
+              let model = CorrectionModel(rawValue: String(pieces[0])), let index = Int(pieces[1]), index < model.parts.count else { return nil }
+        return (model, index)
     }
 
     func cancelDownload() {
@@ -424,6 +459,12 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     /// The model's own chat template, with thinking switched off for templates that have it.
     private func prompt(system: String, user: String) -> String {
         let template = llama_model_chat_template(model, nil)
+        // Qwen4's template opens with a system turn of its own that sets the reasoning effort, and with it
+        // off closes the thinking at once (no newlines); llama.cpp's built-in templates don't know it.
+        if let template, String(cString: template).contains("Reasoning effort is set to ") {
+            return "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\n\(system)<|im_end|>\n"
+                + "<|im_start|>user\n\(user)<|im_end|>\n<|im_start|>assistant\n<think></think>"
+        }
         let roles = [strdup("system"), strdup("user")]
         let contents = [strdup(system), strdup(user)]
         defer { (roles + contents).forEach { free($0) } }
@@ -495,17 +536,19 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
 extension Corrector: URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard downloadTask == download else { return }
-        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite
-            : (CorrectionModel(rawValue: downloadTask.taskDescription ?? "")?.bytes ?? 1)
-        state = .downloading(Double(totalBytesWritten) / Double(total))
+        guard downloadTask == download, let (model, index) = Self.part(of: downloadTask.taskDescription) else { return }
+        // The parts already here count as done.
+        let missing = Set(model.missing.map(\.name))
+        let done = model.parts.enumerated().filter { $0.offset != index && !missing.contains($0.element.name) }.reduce(Int64(0)) { $0 + $1.element.bytes }
+        state = .downloading(Double(done + totalBytesWritten) / Double(max(model.bytes, 1)))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard downloadTask == download, let choice = CorrectionModel(rawValue: downloadTask.taskDescription ?? "") else { return }
+        guard downloadTask == download, let (choice, index) = Self.part(of: downloadTask.taskDescription) else { return }
         download = nil
+        let part = choice.parts[index]
         // The temporary file is gone once this returns, so move it now and verify off the main thread.
-        let partial = CorrectionModel.directory.appendingPathComponent(choice.fileName + ".part")
+        let partial = CorrectionModel.directory.appendingPathComponent(part.name + ".part")
         do {
             try FileManager.default.createDirectory(at: CorrectionModel.directory, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: partial)
@@ -516,11 +559,13 @@ extension Corrector: URLSessionDownloadDelegate {
         }
         state = .loading
         DispatchQueue.global(qos: .utility).async {
-            let ok = Self.sha256(of: partial) == choice.sha256
-            if ok { try? FileManager.default.moveItem(at: partial, to: choice.localURL) } else { try? FileManager.default.removeItem(at: partial) }
+            let ok = Self.sha256(of: partial) == part.sha256
+            if ok { try? FileManager.default.moveItem(at: partial, to: choice.localURL(of: part)) } else { try? FileManager.default.removeItem(at: partial) }
             DispatchQueue.main.async {
                 guard ok else { self.state = .failed(Failure.checksum.localizedDescription); return }
-                if let wanted = self.wanted { self.configure(enabled: true, model: wanted) } else { self.state = .off }
+                guard self.wanted == choice else { self.state = self.wanted == nil ? .off : self.state; return }
+                self.state = .downloading(Double(choice.bytes - choice.missing.reduce(0) { $0 + $1.bytes }) / Double(choice.bytes))
+                self.downloadNext(choice)
             }
         }
     }

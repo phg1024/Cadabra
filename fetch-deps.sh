@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 SHERPA_VERSION=2.0.1
 MODEL_NAME=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
 RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
-LLAMA_VERSION=v0.9.0
+LLAMA_VERSION=v1.1.1
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

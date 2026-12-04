@@ -267,7 +267,9 @@ private struct CorrectionStatus: View {
             }
         case .needsDownload:
             HStack(alignment: .firstTextBaseline) {
-                Text(t("需要下载 \(choice.fileName)（\(ByteCountFormatter.string(fromByteCount: choice.bytes, countStyle: .file))，来自 Hugging Face）", "Needs \(choice.fileName) (\(ByteCountFormatter.string(fromByteCount: choice.bytes, countStyle: .file)), from Hugging Face)"))
+                let size = ByteCountFormatter.string(fromByteCount: choice.bytes, countStyle: .file)
+                let files = choice.parts.count > 1 ? t("，\(choice.parts.count) 个文件", ", \(choice.parts.count) files") : ""
+                Text(t("需要下载 \(choice.fileName)（\(size)\(files)，来自 Hugging Face）", "Needs \(choice.fileName) (\(size)\(files), from Hugging Face)"))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(t("下载", "Download")) { corrector.startDownload(choice) }
