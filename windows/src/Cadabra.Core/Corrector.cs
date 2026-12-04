@@ -282,6 +282,91 @@ public sealed class Corrector : IDisposable
         return Answer(output, text, keep) ?? throw new InvalidDataException("implausible correction");
     }
 
+    // MARK: Rewriting by voice
+
+    const string RewriteInstructions =
+        "你是写作助手。用户选中了一段文字，又用语音说了一个要求（语音识别的结果，可能有个别错字）。" +
+        "按要求处理这段文字：改写、翻译、换语气、缩短、扩写、整理格式、纠错都可以。" +
+        "只输出处理后的文字本身，不要解释，不要加引号、标签或 Markdown 代码块。" +
+        "除非要求翻译，否则保持原文的语言；要求没提到的地方尽量保持原样。";
+
+    const string WriteInstructions =
+        "你是写作助手。用户用语音说了一个要求（语音识别的结果，可能有个别错字），请写出要插入到光标处的文字。" +
+        "只输出这段文字本身，不要解释，不要加引号、标签或 Markdown 代码块。" +
+        "用要求所用的语言来写，除非要求另有说明。";
+
+    /// <summary>A rewrite may take much longer than a correction: it can write paragraphs.</summary>
+    public static readonly TimeSpan RewriteTimeout = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Waits while the model loads (up to two minutes). Throws when correction is off, the model isn't
+    /// downloaded or it failed to load.
+    /// </summary>
+    public async Task ReadyAsync(CancellationToken cancel = default)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            switch (Status)
+            {
+                case State.Ready: return;
+                case State.Loading: await Task.Delay(100, cancel).ConfigureAwait(false); break;
+                default: throw new InvalidOperationException(Error ?? S.T("纠错模型没有加载", "The correction model isn’t loaded"));
+            }
+        }
+        throw new TimeoutException(S.T("纠错模型加载太久", "The correction model took too long to load"));
+    }
+
+    /// <summary><paramref name="selection"/> rewritten as <paramref name="instruction"/> says, or with no selection, new text for the cursor.</summary>
+    public async Task<string> RewriteAsync(string? selection, string instruction, FocusContext? context)
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                if (model == IntPtr.Zero) throw new InvalidOperationException("correction model not loaded");
+                var vocab = Llama.llama_model_get_vocab(model);
+                string system, user;
+                int maxTokens;
+                if (!string.IsNullOrEmpty(selection))
+                {
+                    system = RewriteInstructions;
+                    user = $"<要求>{instruction}</要求>\n<文字>{selection}</文字>";
+                    maxTokens = Math.Min(2500, Tokenize(selection, vocab).Length * 3 + 200);
+                }
+                else
+                {
+                    system = WriteInstructions;
+                    if (context is { IsEmpty: false }) system += $"\n光标前后的文字（⟨光标⟩ 是插入的位置），供参考，不要重复它：\n{context.Prompt}";
+                    user = $"<要求>{instruction}</要求>";
+                    maxTokens = 800;
+                }
+                var text = CleanRewrite(Generate(system, user, maxTokens, RewriteTimeout));
+                return text.Length > 0 ? text : throw new InvalidDataException("empty rewrite");
+            }).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>The answer without thinking, tags, a code fence or quotes around the whole of it.</summary>
+    public static string CleanRewrite(string output)
+    {
+        var text = Regex.Replace(output, "(?s)<think>.*?</think>", "");
+        text = Regex.Replace(text, "</?(文字|text|要求)>", "").Trim();
+        var fenced = Regex.Match(text, "^(?s)```[A-Za-z]*\n(.*)\n```$");
+        if (fenced.Success) text = fenced.Groups[1].Value;
+        foreach (var (open, close) in new[] { ("\"", "\""), ("“", "”"), ("「", "」") })
+        {
+            if (text.Length > 1 && text.StartsWith(open, StringComparison.Ordinal) && text.EndsWith(close, StringComparison.Ordinal))
+            {
+                var inner = text[open.Length..^close.Length];
+                if (!inner.Contains(close, StringComparison.Ordinal)) text = inner;
+            }
+        }
+        return text.Trim();
+    }
+
     /// <summary>Greedy generation from the model's chat template, up to <paramref name="maxTokens"/> or the end of the answer.</summary>
     unsafe string Generate(string system, string user, int maxTokens, TimeSpan timeout)
     {

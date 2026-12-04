@@ -66,7 +66,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: End to end on the desktop
-        run: ./windows/tests/e2e.ps1 -App "$PWD/out/app/Cadabra.exe" -Target "$PWD/out/target/TestTarget.exe" -ModelDir "$PWD/out/app/model" -Golden windows/tests/golden.json -OutDir e2e-out
+        run: ./windows/tests/e2e.ps1 -App "$PWD/out/app/Cadabra.exe" -Target "$PWD/out/target/TestTarget.exe" -ModelDir "$PWD/out/app/model" -Golden windows/tests/golden.json -LlmModel "$PWD/windows/deps/test-model.gguf" -OutDir e2e-out
 
       - name: Screenshots and log
         if: always()

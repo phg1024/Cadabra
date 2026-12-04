@@ -14,7 +14,9 @@ internal sealed class HotkeyMonitor : IDisposable
     public const nuint Marker = 0x4361_6462;   // "Cadb"
 
     public Hotkey Hotkey { get; set; }
-    public Action? OnDown, OnUp, OnChord;
+    /// <summary>The rewrite key, or null.</summary>
+    public Hotkey? EditHotkey { get; set; }
+    public Action? OnDown, OnUp, OnChord, OnEditDown, OnEditUp;
     /// <summary>Returns whether esc cancelled something (and so goes no further).</summary>
     public Func<bool>? OnEscape;
     /// <summary>Settings is waiting for a key: gets every key down (virtual key); returns whether to swallow it.</summary>
@@ -25,7 +27,7 @@ internal sealed class HotkeyMonitor : IDisposable
     uint threadId;
     IntPtr hook;
     Native.HookProc? proc;   // kept alive while the hook exists
-    bool held;
+    bool held, editHeld;
     readonly ManualResetEventSlim started = new();
 
     public bool IsRunning => hook != IntPtr.Zero;
@@ -81,16 +83,24 @@ internal sealed class HotkeyMonitor : IDisposable
         bool down = message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
         bool up = message is Native.WM_KEYUP or Native.WM_SYSKEYUP;
         if (OnCapture is { } capture && down) return Send(() => capture(vk));
-        int key = Hotkey.VirtualKey();
-        if (vk == key)
-        {
-            if (down && !held) { held = true; Post(OnDown); }   // auto-repeat sends more downs while held
-            else if (up && held) { held = false; Post(OnUp); }
-            return false;
-        }
+        if (vk == Hotkey.VirtualKey()) return Track(ref held, down, up, OnDown, OnUp);
+        if (EditHotkey is { } edit && vk == edit.VirtualKey()) return Track(ref editHeld, down, up, OnEditDown, OnEditUp);
         if (vk == 0x1B && down)   // esc
             return OnEscape is { } escape && Send(escape);
-        if (held && down) Post(OnChord);   // ⌥E-style: the key was a modifier for something else
+        if ((held || editHeld) && down) Post(OnChord);   // Alt+F-style: the key was a modifier for something else
+        return false;
+    }
+
+    /// <summary>
+    /// A press and a release of one of Cadabra's keys. The repeats Windows sends while it is held are
+    /// swallowed: what Cadabra types meanwhile lets go of the modifier first (Alt+Backspace would undo,
+    /// Ctrl+Backspace take a word), and a repeat would put it down again.
+    /// </summary>
+    bool Track(ref bool isHeld, bool down, bool up, Action? onDown, Action? onUp)
+    {
+        if (down && isHeld) return true;
+        if (down) { isHeld = true; Post(onDown); }
+        else if (up && isHeld) { isHeld = false; Post(onUp); }
         return false;
     }
 

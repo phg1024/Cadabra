@@ -49,6 +49,8 @@ internal sealed class SettingsForm : Form
 
     static Label Heading(string text) => new() { Text = text, AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 12, 0, 4) };
 
+    static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
+
     static Label Note(string text) => new() { Text = text, AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(0, 0, 0, 6) };
 
     ComboBox Choice<T>(IEnumerable<T> values, Func<T, string> title, T current, Action<T> set) where T : notnull
@@ -59,6 +61,13 @@ internal sealed class SettingsForm : Form
         box.SelectedIndex = Math.Max(0, list.IndexOf(current));
         box.SelectedIndexChanged += (_, _) => { if (!loading && box.SelectedIndex >= 0) { set(list[box.SelectedIndex]); app.PrefsChanged(); } };
         return box;
+    }
+
+    void SelectQuietly(ComboBox? box, int index)
+    {
+        if (box == null) return;
+        loading = true;
+        try { box.SelectedIndex = index; } finally { loading = false; }
     }
 
     CheckBox Toggle(string text, bool value, Action<bool> set)
@@ -74,10 +83,27 @@ internal sealed class SettingsForm : Form
         c.Controls.Add(statusLabel);
         c.Controls.Add(Heading(S.T("听写键", "Dictation key")));
         var triggerNote = Note(Prefs.Trigger.Detail(Prefs.Hotkey));
-        c.Controls.Add(Choice(Enum.GetValues<Hotkey>(), k => k.Title(), Prefs.Hotkey, k => { Prefs.Hotkey = k; triggerNote.Text = Prefs.Trigger.Detail(k); }));
+        ComboBox? editBox = null;
+        c.Controls.Add(Choice(Enum.GetValues<Hotkey>(), k => k.Title(), Prefs.Hotkey, k =>
+        {
+            Prefs.Hotkey = k;
+            triggerNote.Text = Prefs.Trigger.Detail(k);
+            if (Prefs.EditHotkey == k) { Prefs.EditHotkey = null; SelectQuietly(editBox, 0); }   // one key can't do both
+        }));
         c.Controls.Add(Choice(Enum.GetValues<TriggerMode>(), m => m.Title(), Prefs.Trigger, m => { Prefs.Trigger = m; triggerNote.Text = m.Detail(Prefs.Hotkey); }));
         c.Controls.Add(triggerNote);
         c.Controls.Add(Note(S.T("录音时按 Esc 取消。", "Press Esc to cancel a recording.")));
+
+        c.Controls.Add(Caption(S.T("改写键", "Rewrite key")));
+        int[] editKeys = [-1, .. Enum.GetValues<Hotkey>().Select(k => (int)k)];
+        editBox = Choice(editKeys, i => i < 0 ? S.T("关闭", "Off") : ((Hotkey)i).Title(), Prefs.RewriteKey is { } e ? (int)e : -1, i =>
+        {
+            if (i >= 0 && (Hotkey)i == Prefs.Hotkey) { Prefs.EditHotkey = null; SelectQuietly(editBox, 0); return; }
+            Prefs.EditHotkey = i < 0 ? null : (Hotkey)i;
+        });
+        c.Controls.Add(editBox);
+        c.Controls.Add(Note(S.T("改写：选中一段文字，按住改写键说要怎么改（「翻译成英文」「写正式一点」「整理成三条」），松开后替换选中的文字；没选中文字时，就按你说的在光标处写一段。要用到「纠错」里的本机大模型。不能和听写键相同。",
+                                "Rewrite: select some text, hold the rewrite key and say how to change it (“translate to English”, “make it more formal”, “turn it into three bullet points”); when you let go, the selection is replaced. With nothing selected, it writes what you ask at the cursor. Uses the local model under Correction. It can’t be the dictation key.")));
 
         c.Controls.Add(Heading(S.T("识别", "Recognition")));
         c.Controls.Add(Choice(Enum.GetValues<Language>(), l => l.Title(), Prefs.Language, l => { Prefs.Language = l; app.LoadModel(); }));
@@ -87,6 +113,8 @@ internal sealed class SettingsForm : Form
         c.Controls.Add(Choice(mics, m => m.Length == 0 ? S.T("系统默认麦克风", "System default microphone") : m, Prefs.Microphone, m => Prefs.Microphone = m));
 
         c.Controls.Add(Heading(S.T("输入", "Typing")));
+        c.Controls.Add(Caption(S.T("说话时显示文字", "Show the words while you talk")));
+        c.Controls.Add(Choice(Enum.GetValues<LivePreview>(), m => m.Title(), Prefs.LivePreview, m => Prefs.LivePreview = m));
         c.Controls.Add(Toggle(S.T("自动打到光标处（关掉的话只复制）", "Type into the field at the cursor (off: copy only)"), Prefs.AutoPaste, v => Prefs.AutoPaste = v));
         c.Controls.Add(Toggle(S.T("粘贴后恢复原来的剪贴板", "Put the clipboard back after pasting"), Prefs.RestoreClipboard, v => Prefs.RestoreClipboard = v));
         c.Controls.Add(Toggle(S.T("去掉句末的句号", "Drop the period at the end"), Prefs.DropTrailingPeriod, v => Prefs.DropTrailingPeriod = v));

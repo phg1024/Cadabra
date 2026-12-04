@@ -23,6 +23,24 @@ internal sealed class Hud : Form
     /// <summary>The hint under the level bars, e.g. "press right Alt again to finish".</summary>
     public string Hint { get; set; } = "";
 
+    const int Narrow = 340, Wide = 520;
+    string live = "";
+
+    /// <summary>The words recognized so far, shown in the bar while recording (the end of them, if long).</summary>
+    public string LiveText
+    {
+        get => live;
+        set
+        {
+            if (live == value) return;
+            live = value;
+            if (mode != Mode.Recording) return;
+            int width = live.Length > 0 ? Wide : Narrow;
+            if (Width != width) { Size = new Size(width, 52); ApplyRegion(); Place(); }
+            Invalidate();
+        }
+    }
+
     public Hud()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -91,10 +109,14 @@ internal sealed class Hud : Form
     {
         Array.Clear(levels);
         started = DateTime.UtcNow;
+        live = "";
         Present(Mode.Recording, "");
     }
 
     public void ShowTranscribing() => Present(Mode.Transcribing, S.T("识别中", "Transcribing"));
+
+    /// <summary>Working on something that takes a while, e.g. "Rewriting: make it formal".</summary>
+    public void ShowWorking(string text) => Present(Mode.Transcribing, Shorten(text));
 
     /// <summary>A message that goes away by itself.</summary>
     public void Flash(string text, double seconds = 1.8)
@@ -119,9 +141,12 @@ internal sealed class Hud : Form
         message = text;
         using (var g = CreateGraphics())
         {
-            int width = newMode == Mode.Message
-                ? (int)Math.Clamp(g.MeasureString(Shorten(text), Font).Width + 56, 180, 560)
-                : 340;
+            int width = newMode switch
+            {
+                Mode.Message => (int)Math.Clamp(g.MeasureString(Shorten(text), Font).Width + 56, 180, 560),
+                Mode.Transcribing => (int)Math.Clamp(g.MeasureString(text, Font).Width + 88, Narrow, 560),
+                _ => Narrow,
+            };
             Size = new Size(width, 52);
         }
         ApplyRegion();
@@ -154,6 +179,20 @@ internal sealed class Hud : Form
 
     static string Shorten(string text) => text.Length > 60 ? "…" + text[^59..] : text;
 
+    /// <summary>The end of <paramref name="text"/> that fits in <paramref name="room"/> pixels, with "…" in front when cut.</summary>
+    string Tail(Graphics g, string text, float room)
+    {
+        if (g.MeasureString(text, Font).Width <= room) return text;
+        var chars = Cadabra.Text.Chars(text);
+        int lo = 1, hi = chars.Count;   // how many characters from the end
+        while (lo < hi)
+        {
+            int n = (lo + hi + 1) / 2;
+            if (g.MeasureString("…" + string.Concat(chars.Skip(chars.Count - n)), Font).Width <= room) lo = n; else hi = n - 1;
+        }
+        return "…" + string.Concat(chars.Skip(chars.Count - lo));
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -171,15 +210,23 @@ internal sealed class Hud : Form
                 using (var red = new SolidBrush(on ? Color.FromArgb(255, 69, 58) : Color.FromArgb(150, 255, 69, 58)))
                     g.FillEllipse(red, 18, mid - 6, 12, 12);
                 using var bar = new SolidBrush(accent);
-                for (int i = 0; i < levels.Length; i++)
+                // With words to show, only the latest levels, and the words after them.
+                int shown = live.Length > 0 ? 12 : levels.Length;
+                for (int i = 0; i < shown; i++)
                 {
-                    float h = 4 + levels[i] * 26;
+                    float h = 4 + levels[levels.Length - shown + i] * 26;
                     g.FillRectangle(bar, 42 + i * 6, mid - h / 2, 3, h);
                 }
                 var elapsed = DateTime.UtcNow - started;
                 var time = $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
-                g.DrawString(time, Font, white, Width - 18 - g.MeasureString(time, Font).Width, mid - 10);
-                if (Hint.Length > 0)
+                float timeWidth = g.MeasureString(time, Font).Width;
+                g.DrawString(time, Font, white, Width - 18 - timeWidth, mid - 10);
+                if (live.Length > 0)
+                {
+                    float left = 42 + shown * 6 + 8, room = Width - 18 - timeWidth - 10 - left;
+                    g.DrawString(Tail(g, live, room), Font, white, left, mid - 10);
+                }
+                else if (Hint.Length > 0)
                 {
                     using var small = new Font(Font.FontFamily, 7.5f);
                     var size = g.MeasureString(Hint, small);

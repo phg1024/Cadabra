@@ -311,6 +311,51 @@ public class CorrectorTests
     }
 }
 
+public class RewriteTests
+{
+    [Fact]
+    public void CleanRewriteLeavesJustTheText()
+    {
+        Assert.Equal("See you at 3.", Corrector.CleanRewrite("<think>\n\n</think>\n\nSee you at 3."));
+        Assert.Equal("- one\n- two", Corrector.CleanRewrite("```markdown\n- one\n- two\n```"));
+        Assert.Equal("好的，明天见。", Corrector.CleanRewrite("“好的，明天见。”"));
+        Assert.Equal("\"a\" and \"b\"", Corrector.CleanRewrite("\"a\" and \"b\""));   // not one quote around it all
+        Assert.Equal("改好了", Corrector.CleanRewrite("<文字>改好了</文字>"));
+    }
+}
+
+public class PreferencesTests
+{
+    [Fact]
+    public void TheRewriteKeyIsOnByDefaultAndNeverTheDictationKey()
+    {
+        var prefs = new Preferences();
+        Assert.Equal(Hotkey.RightCtrl, prefs.RewriteKey);
+        Assert.Equal(LivePreview.Field, prefs.LivePreview);
+        prefs.Hotkey = Hotkey.RightCtrl;
+        Assert.Null(prefs.RewriteKey);
+    }
+
+    [Fact]
+    public void TurningTheRewriteKeyOffIsRemembered()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cadabra-prefs-{Guid.NewGuid():N}.json");
+        try
+        {
+            new Preferences { EditHotkey = null, LivePreview = LivePreview.Bar }.Save(path);
+            Storage.Flush();
+            var json = File.ReadAllText(path);
+            Assert.Contains("\"editHotkey\": null", json);
+            Assert.Contains("\"livePreview\": \"bar\"", json);
+            var loaded = Preferences.Load(path);
+            Assert.Null(loaded.EditHotkey);
+            Assert.Equal(LivePreview.Bar, loaded.LivePreview);
+            Assert.Equal(Hotkey.RightCtrl, Preferences.Load(path + ".missing").EditHotkey);
+        }
+        finally { File.Delete(path); }
+    }
+}
+
 public class HotwordDecoderTests
 {
     static readonly string[] Pieces = ["<blk>", "不", "许", "p", "ush", "出", "去", "pu", "sh", "push"];

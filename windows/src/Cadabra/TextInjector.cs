@@ -39,7 +39,6 @@ internal static class TextInjector
         if (target != null && !target.IsStillFocused) return Refusal.FocusMoved;
         if (Uia.Focused() is { IsPassword: true }) return Refusal.SecureField;
         ClipboardSwap.Put(text, restoreClipboard ? TimeSpan.FromSeconds(3) : null);
-        ReleaseModifiers();
         SendCtrlV();
         return null;
     }
@@ -53,15 +52,55 @@ internal static class TextInjector
         return read.Text.Contains(text, StringComparison.Ordinal);
     }
 
-    static void SendCtrlV()
+    /// <summary>
+    /// The selected text in the app in front: through UI Automation, or where the app doesn't say, by copying
+    /// it (Ctrl+C) and putting the clipboard back. Empty when nothing is selected. Not in consoles, where
+    /// Ctrl+C with nothing selected stops the program running there.
+    /// </summary>
+    public static async Task<string> Selection()
     {
+        var field = Uia.Focused();
+        if (field is { IsPassword: true }) return "";
+        if (field != null && Uia.Selected(field) is { } selected) return selected;
+        if (IsConsole(Native.GetForegroundWindow())) return "";
+        return await ClipboardSwap.CopySelection() ?? "";
+    }
+
+    static bool IsConsole(IntPtr hwnd)
+    {
+        var name = new System.Text.StringBuilder(128);
+        Native.GetClassName(hwnd, name, name.Capacity);
+        return name.ToString() is "ConsoleWindowClass" or "CASCADIA_HOSTING_WINDOW_CLASS" or "mintty" or "VirtualConsoleClass";
+    }
+
+    internal static void SendCtrlV() => SendCtrl(0x56);
+
+    internal static void SendCtrlC() => SendCtrl(0x43);
+
+    static void SendCtrl(ushort key)
+    {
+        ReleaseModifiers();
         var inputs = new[]
         {
             Native.Key(0xA2, false, HotkeyMonitor.Marker),   // left Ctrl
-            Native.Key(0x56, false, HotkeyMonitor.Marker),   // V
-            Native.Key(0x56, true, HotkeyMonitor.Marker),
+            Native.Key(key, false, HotkeyMonitor.Marker),
+            Native.Key(key, true, HotkeyMonitor.Marker),
             Native.Key(0xA2, true, HotkeyMonitor.Marker),
         };
+        Native.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
+    }
+
+    /// <summary>Backspace <paramref name="count"/> times (with no modifier down: Ctrl+Backspace takes a word, Alt+Backspace undoes).</summary>
+    internal static void SendBackspaces(int count)
+    {
+        if (count <= 0) return;
+        ReleaseModifiers();
+        var inputs = new Native.INPUT[count * 2];
+        for (int i = 0; i < count; i++)
+        {
+            inputs[2 * i] = Native.Key(0x08, false, HotkeyMonitor.Marker);
+            inputs[2 * i + 1] = Native.Key(0x08, true, HotkeyMonitor.Marker);
+        }
         Native.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
     }
 
@@ -69,7 +108,7 @@ internal static class TextInjector
     /// Lets go of Alt, Ctrl, Shift and Win if Windows still thinks they are down (a toggle-mode recording ends
     /// with the key pressed again): Ctrl+V with Alt down would be something else.
     /// </summary>
-    static void ReleaseModifiers()
+    internal static void ReleaseModifiers()
     {
         var up = new List<Native.INPUT>();
         foreach (int vk in new[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C })
@@ -104,7 +143,7 @@ internal static class ClipboardSwap
         timer?.Stop();
         if (restoreAfter != null && saved == null) saved = Snapshot();
         if (restoreAfter == null) saved = null;
-        Retry(() => Clipboard.SetText(text, TextDataFormat.UnicodeText));
+        Retry(() => Clipboard.SetDataObject(restoreAfter == null ? new DataObject(DataFormats.UnicodeText, text) : Transient(text), true));
         int mine = ++generation;
         if (restoreAfter is { } delay)
         {
@@ -112,6 +151,49 @@ internal static class ClipboardSwap
             timer.Tick += (_, _) => { timer?.Stop(); if (mine == generation) Settle(true); };
             timer.Start();
         }
+    }
+
+    /// <summary>
+    /// Text that is on the clipboard only for a paste: kept out of clipboard history (Win+V), the cloud
+    /// clipboard and clipboard managers, so live typing doesn't fill them with drafts.
+    /// </summary>
+    static DataObject Transient(string text)
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.UnicodeText, false, text);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing", false, new MemoryStream(new byte[4]));
+        data.SetData("CanIncludeInClipboardHistory", false, new MemoryStream(new byte[4]));   // DWORD 0
+        data.SetData("CanUploadToCloudClipboard", false, new MemoryStream(new byte[4]));
+        return data;
+    }
+
+    /// <summary>
+    /// Copies the selection in the app in front with Ctrl+C and puts the clipboard back. Null when nothing
+    /// was copied (no selection, or an app that doesn't copy).
+    /// </summary>
+    public static async Task<string?> CopySelection()
+    {
+        timer?.Stop();
+        var pending = saved;   // the user's clipboard, still due back from the last paste
+        var keep = pending ?? Snapshot();
+        saved = null;
+        generation++;
+        uint before = Native.GetClipboardSequenceNumber();
+        TextInjector.SendCtrlC();
+        for (int i = 0; i < 15 && Native.GetClipboardSequenceNumber() == before; i++) await Task.Delay(20);
+        if (Native.GetClipboardSequenceNumber() == before)
+        {
+            saved = pending;
+            Settle(true);
+            return null;
+        }
+        await Task.Delay(30);   // some apps put several formats on, one after another
+        string? text = null;
+        Retry(() => text = Clipboard.ContainsText() ? Clipboard.GetText() : null);
+        saved = keep;
+        Settle(true);
+        if (keep == null) Retry(Clipboard.Clear);   // it was empty before
+        return text;
     }
 
     /// <summary>Puts the user's clipboard back now (<paramref name="restore"/>), or leaves the dictation on it.</summary>

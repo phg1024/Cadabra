@@ -8,6 +8,9 @@ public enum Hotkey { RightAlt, RightCtrl, LeftAlt, LeftCtrl }
 
 public enum TriggerMode { Auto, PushToTalk, Toggle }
 
+/// <summary>Where the words recognized so far show while talking.</summary>
+public enum LivePreview { Off, Bar, Field }
+
 public enum Language { Auto, Zh, En, Yue, Ja, Ko }
 
 /// <summary>The language of Cadabra's own windows and messages (not what it recognizes).</summary>
@@ -44,6 +47,13 @@ public static class Names
                                 $"Hold {key.Title()} while you talk and release to finish, or tap it to start and tap again when you’re done."),
         TriggerMode.PushToTalk => S.T($"按住 {key.Title()} 说话，松开就识别并输入。", $"Hold {key.Title()} while you talk; release to transcribe and insert."),
         _ => S.T($"按一下 {key.Title()} 开始，再按一下结束。", $"Press {key.Title()} to start and again to finish."),
+    };
+
+    public static string Title(this LivePreview mode) => mode switch
+    {
+        LivePreview.Off => S.T("不显示", "Off"),
+        LivePreview.Bar => S.T("在录音条里", "In the recording bar"),
+        _ => S.T("直接打进输入框", "Typed into the field"),
     };
 
     /// <summary>The name SenseVoice knows the language by.</summary>
@@ -96,6 +106,13 @@ public sealed class Preferences
     public static Preferences? Current { get; set; }
 
     public Hotkey Hotkey { get; set; } = Hotkey.RightAlt;
+    /// <summary>
+    /// The key for rewriting the selection by voice (or, with nothing selected, writing at the cursor);
+    /// null when turned off. Never the same as <see cref="Hotkey"/> (see <see cref="RewriteKey"/>).
+    /// </summary>
+    public Hotkey? EditHotkey { get; set; } = Hotkey.RightCtrl;
+    /// <summary>Where the words so far show while talking.</summary>
+    public LivePreview LivePreview { get; set; } = LivePreview.Field;
     public TriggerMode Trigger { get; set; } = TriggerMode.Auto;
     public Language Language { get; set; } = Language.Auto;
     /// <summary>A waveIn device name, or empty for the system's default microphone.</summary>
@@ -119,6 +136,9 @@ public sealed class Preferences
     public UILanguage UiLanguage { get; set; } = UILanguage.System;
 
     [JsonIgnore] public List<string> VocabularyTerms => TermsIn(Vocabulary);
+
+    /// <summary>The rewrite key in effect: none when it is the dictation key too.</summary>
+    [JsonIgnore] public Hotkey? RewriteKey => EditHotkey == Hotkey ? null : EditHotkey;
 
     public static List<string> TermsIn(string vocabulary) =>
         vocabulary.Split([',', '，', '、', ';', '；', '\n'], StringSplitOptions.None)

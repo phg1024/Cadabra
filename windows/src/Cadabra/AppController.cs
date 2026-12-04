@@ -10,6 +10,9 @@ internal sealed class AppController : IDisposable
 {
     public enum ModelState { Loading, Ready, Failed }
 
+    /// <summary>What the recording is for: dictation, or an instruction for rewriting the selection (the rewrite key).</summary>
+    public enum Mode { Dictate, Rewrite }
+
     public Preferences Prefs { get; }
     public HistoryStore History { get; }
     public LearnedFixes Learned => LearnedFixes.Shared;
@@ -19,6 +22,7 @@ internal sealed class AppController : IDisposable
     public bool Latched { get; private set; }
     public int Pending { get; private set; }
     public bool HotkeyActive { get; private set; }
+    public Mode Recording { get; private set; } = Mode.Dictate;
     public event Action? Changed;
 
     public static readonly TimeSpan MaxRecording = TimeSpan.FromSeconds(300);
@@ -27,6 +31,13 @@ internal sealed class AppController : IDisposable
     static readonly TimeSpan ArmDelay = TimeSpan.FromSeconds(0.12);
     /// <summary>Another key this soon after the dictation key means it was a modifier (Alt+Tab) and the recording is dropped.</summary>
     static readonly TimeSpan ChordWindow = TimeSpan.FromSeconds(0.5);
+    /// <summary>
+    /// While recording, the words so far are recognized this often, from at most the last <see cref="PreviewWindow"/>:
+    /// the bar shows only the end of them, and a long recording shouldn't cost more each time.
+    /// </summary>
+    static readonly TimeSpan PreviewEvery = TimeSpan.FromSeconds(0.8), PreviewWindow = TimeSpan.FromSeconds(15);
+    /// <summary>Typed into the field, the words are kept up to date for this long; the rest comes at the end.</summary>
+    static readonly TimeSpan FieldLimit = TimeSpan.FromSeconds(90);
 
     readonly AsrEngine engine = new();
     readonly AudioRecorder recorder = new();
@@ -35,6 +46,15 @@ internal sealed class AppController : IDisposable
     readonly SynchronizationContext ui;
     readonly System.Windows.Forms.Timer armTimer = new();
     readonly System.Windows.Forms.Timer feedbackTimer = new() { Interval = 150 };
+    readonly System.Windows.Forms.Timer previewTimer = new() { Interval = (int)PreviewEvery.TotalMilliseconds };
+    bool previewBusy;
+    /// <summary>Types the words so far into the field while recording (<see cref="LivePreview.Field"/>).</summary>
+    readonly LiveTyper typer = new();
+    /// <summary>This recording's words go into the field as they come.</summary>
+    bool typingLive;
+    /// <summary>While rewriting: the selection, read when the recording started.</summary>
+    Task<string>? selection;
+    Mode armedMode;
     DateTime pressTime;
     DateTime recordingStart;
     bool pressStartedRecording;
@@ -48,7 +68,8 @@ internal sealed class AppController : IDisposable
         History = history;
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         hotkeys = new HotkeyMonitor(prefs.Hotkey, ui);
-        armTimer.Tick += (_, _) => { armTimer.Stop(); if (!armed) return; armed = false; pressStartedRecording = Start(armedTrigger == TriggerMode.Toggle); };
+        armTimer.Tick += (_, _) => { armTimer.Stop(); if (!armed) return; armed = false; pressStartedRecording = Start(armedTrigger == TriggerMode.Toggle, armedMode); };
+        previewTimer.Tick += (_, _) => Preview();
         feedbackTimer.Tick += (_, _) =>
         {
             feedbackTimer.Stop();
@@ -71,8 +92,11 @@ internal sealed class AppController : IDisposable
         LoadModel();
         Corrector.Shared.Changed += () => ui.Post(_ => Changed?.Invoke(), null);
         ApplyCorrection();
-        hotkeys.OnDown = HotkeyDown;
-        hotkeys.OnUp = HotkeyUp;
+        hotkeys.OnDown = () => HotkeyDown(Mode.Dictate);
+        hotkeys.OnUp = () => HotkeyUp(Mode.Dictate);
+        hotkeys.EditHotkey = Prefs.RewriteKey;
+        hotkeys.OnEditDown = () => HotkeyDown(Mode.Rewrite);
+        hotkeys.OnEditUp = () => HotkeyUp(Mode.Rewrite);
         hotkeys.OnChord = HotkeyChord;
         hotkeys.OnEscape = () => Cancel();
         HotkeyActive = hotkeys.Start();
@@ -114,6 +138,7 @@ internal sealed class AppController : IDisposable
     public void PrefsChanged()
     {
         hotkeys.Hotkey = Prefs.Hotkey;
+        hotkeys.EditHotkey = Prefs.RewriteKey;
         History.Persist = Prefs.SaveHistory;
         Prefs.Save();
         Changed?.Invoke();
@@ -128,36 +153,39 @@ internal sealed class AppController : IDisposable
 
     // MARK: Hotkey
 
-    void HotkeyDown()
+    void HotkeyDown(Mode pressed)
     {
         pressTime = DateTime.UtcNow;
-        if (Prefs.Hotkey is Hotkey.RightAlt or Hotkey.LeftAlt) TextInjector.DefuseAlt();
+        var key = pressed == Mode.Rewrite ? Prefs.RewriteKey : Prefs.Hotkey;
+        if (key is Hotkey.RightAlt or Hotkey.LeftAlt) TextInjector.DefuseAlt();
         if (IsRecording)
         {
             // Held-to-talk never sees a second press, unless the release went missing: stop then too.
+            if (pressed != Recording) return;
             if (Prefs.Trigger == TriggerMode.Auto && !Latched) Cadabra.Log.Write("pressed again while held: the release was missed");
             Stop();
             return;
         }
         armed = true;
+        armedMode = pressed;
         armedTrigger = Prefs.Trigger;
         armTimer.Interval = (int)ArmDelay.TotalMilliseconds;
         armTimer.Start();
     }
 
-    void HotkeyUp()
+    void HotkeyUp(Mode pressed)
     {
         if (armed)
         {
             // Released before the microphone opened: a quick tap, which starts a hands-free recording.
             armed = false;
             armTimer.Stop();
-            if (Prefs.Trigger != TriggerMode.PushToTalk) Start(latched: true);
+            if (Prefs.Trigger != TriggerMode.PushToTalk) Start(latched: true, armedMode);
             return;
         }
         bool fromPress = pressStartedRecording;
         pressStartedRecording = false;
-        if (!IsRecording || !fromPress) return;
+        if (!IsRecording || !fromPress || pressed != Recording) return;
         switch (Prefs.Trigger)
         {
             case TriggerMode.PushToTalk:
@@ -188,7 +216,7 @@ internal sealed class AppController : IDisposable
         if (IsRecording) Stop(); else Start(latched: true);
     }
 
-    bool Start(bool latched)
+    bool Start(bool latched, Mode mode = Mode.Dictate)
     {
         if (IsRecording) return false;
         try
@@ -202,47 +230,72 @@ internal sealed class AppController : IDisposable
             return false;
         }
         EditWatcher.Shared.Finish();
+        Recording = mode;
+        selection = mode == Mode.Rewrite ? TextInjector.Selection() : null;
         Latched = latched;
         IsRecording = true;
         recordingStart = DateTime.UtcNow;
+        // Into the field only when nothing earlier is still on its way there.
+        typingLive = Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate && Pending == 0;
+        if (typingLive) typer.Begin(TextInjector.Target.Current());
+        hud.LiveText = "";
+        if (Prefs.LivePreview != LivePreview.Off) previewTimer.Start();
         UpdateHint();
-        Cadabra.Log.Write("recording");
+        Cadabra.Log.Write(mode == Mode.Rewrite ? "recording an instruction" : "recording");
         // Sound and bar wait a moment, so a quick Alt+Tab shows nothing at all.
         feedbackTimer.Start();
         Changed?.Invoke();
         return true;
     }
 
-    void UpdateHint() => hud.Hint = Latched || Prefs.Trigger == TriggerMode.Toggle
-        ? S.T($"再按 {Prefs.Hotkey.Title()} 结束 · Esc 取消", $"Press {Prefs.Hotkey.Title()} again to finish · Esc cancels")
-        : S.T("松开结束 · Esc 取消", "Release to finish · Esc cancels");
+    void UpdateHint()
+    {
+        bool again = Latched || Prefs.Trigger == TriggerMode.Toggle;
+        hud.Hint = Recording == Mode.Rewrite
+            ? (again ? S.T("说要怎么改 · 再按一下结束", "Say how to change it · press again to finish") : S.T("说要怎么改 · 松开结束", "Say how to change it · release to finish"))
+            : again ? S.T($"再按 {Prefs.Hotkey.Title()} 结束 · Esc 取消", $"Press {Prefs.Hotkey.Title()} again to finish · Esc cancels")
+                    : S.T("松开结束 · Esc 取消", "Release to finish · Esc cancels");
+    }
 
     public void Stop()
     {
         if (!IsRecording) return;
         var target = TextInjector.Target.Current();
         var context = Prefs.UseContext && (Prefs.Hotwords || Prefs.Correction) ? Uia.Context() : null;
+        // What live typing put in the field is this dictation, not the text around it: given as context, the
+        // corrector would copy the draft's mishearings back.
+        bool live = typingLive;
+        if (live && typer.Typed.Length > 0) context = context?.Without(typer.Typed);
+        var mode = Recording;
+        var instructionFor = selection;
         var samples = FinishRecording();
         double duration = (double)samples.Length / AsrEngine.SampleRate;
         double rms = samples.Length == 0 ? 0 : Math.Sqrt(samples.Sum(v => (double)v * v) / samples.Length);
         Cadabra.Log.Write($"stopped: {duration:0.0} s");
         if (duration < 0.3 || rms < 0.001)
         {
+            if (live) typer.Clear();
             if (Prefs.Sounds) Sounds.Error();
             hud.Flash(duration < 0.3 ? S.T("录音太短", "Too short") : S.T("没有听到声音", "Didn’t hear anything"));
             return;
         }
         if (Prefs.Sounds) Sounds.Stop();
+        if (mode == Mode.Rewrite && instructionFor != null)
+        {
+            Rewrite(samples, instructionFor, target, context);
+            return;
+        }
         Pending++;
         hud.ShowTranscribing();
         Changed?.Invoke();
         var cancel = new CancellationTokenSource();
         jobs.Add(cancel);
-        _ = Run(samples, target, context, cancel);
+        _ = Run(samples, target, context, cancel, live);
     }
 
-    async Task Run(float[] samples, TextInjector.Target? target, FocusContext? context, CancellationTokenSource cancel)
+    async Task Run(float[] samples, TextInjector.Target? target, FocusContext? context, CancellationTokenSource cancel, bool live)
     {
+        bool delivered = false;
         try
         {
             var hotwords = Prefs.Hotwords ? Prefs.VocabularyTerms.Concat(Learned.Hotwords).Concat(context?.Words() ?? []).ToList() : [];
@@ -274,7 +327,8 @@ internal sealed class AppController : IDisposable
                 Cadabra.Log.Write($"recognized in {transcript.Latency * 1000:0} ms");
             }
             if (cancel.IsCancellationRequested) return;
-            Deliver(transcript, corrected ?? recognized, target);
+            delivered = true;
+            Deliver(transcript, corrected ?? recognized, target, live: live);
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
@@ -284,6 +338,7 @@ internal sealed class AppController : IDisposable
         }
         finally
         {
+            if (live && !delivered) typer.Clear();   // cancelled or failed: the draft comes out again
             jobs.Remove(cancel);
             Pending--;
             Changed?.Invoke();
@@ -298,9 +353,11 @@ internal sealed class AppController : IDisposable
     {
         armed = false;
         armTimer.Stop();
+        selection = null;
         if (IsRecording)
         {
             FinishRecording();
+            if (typingLive) typer.Clear();
             if (silently) hud.HideBar(); else hud.Flash(S.T("已取消", "Cancelled"));
             Cadabra.Log.Write("cancelled");
             return true;
@@ -311,36 +368,144 @@ internal sealed class AppController : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Recognizes what has been said so far, for the field or the bar. Skipped while the last one is still
+    /// running, so it never queues up in front of the final recognition.
+    /// </summary>
+    void Preview()
+    {
+        if (!IsRecording || previewBusy) return;
+        // In the field the whole text is needed (it's edited in place); past FieldLimit it waits for the end.
+        bool inField = typingLive && typer.IsTyping;
+        if (inField && DateTime.UtcNow - recordingStart > FieldLimit) return;
+        var audio = recorder.Recent((inField ? FieldLimit : PreviewWindow).TotalSeconds);
+        if (audio.Length < AsrEngine.SampleRate / 2) return;
+        var hotwords = Prefs.Hotwords ? Prefs.VocabularyTerms.Concat(Learned.Hotwords).ToList() : [];
+        previewBusy = true;
+        _ = PreviewAsync(audio, hotwords, recordingStart, inField);
+    }
+
+    async Task PreviewAsync(float[] audio, List<string> hotwords, DateTime session, bool inField)
+    {
+        try
+        {
+            var transcript = await engine.TranscribeAsync(audio, hotwords);
+            if (!IsRecording || recordingStart != session) return;
+            var text = Learned.Apply(RepeatedEnding.Fix(transcript.Text));   // as the final text gets
+            // Typed into the field; where that stopped working, shown in the bar instead.
+            if (inField && typer.Show(text)) hud.LiveText = "";
+            else hud.LiveText = text;
+        }
+        catch (Exception e) { Cadabra.Log.Write($"preview failed: {e.GetType().Name}"); }
+        finally { previewBusy = false; }
+    }
+
     float[] FinishRecording()
     {
         feedbackTimer.Stop();
+        previewTimer.Stop();
+        hud.LiveText = "";
         var samples = recorder.Stop();
         IsRecording = false;
+        Recording = Mode.Dictate;
         Latched = false;
         pressStartedRecording = false;
         Changed?.Invoke();
         return samples;
     }
 
-    /// <summary>Types or copies the text.</summary>
-    void Deliver(Transcript transcript, string text, TextInjector.Target? target)
+    /// <summary>
+    /// The rewrite key: the recording is an instruction for the selection (or, with none, for new text at the
+    /// cursor), carried out by the correction model; the answer replaces the selection.
+    /// </summary>
+    void Rewrite(float[] samples, Task<string> selected, TextInjector.Target? target, FocusContext? context)
     {
-        if (Prefs.DropTrailingPeriod && text.Length > 0 && "。.".Contains(text[^1])) text = text[..^1];
+        selection = null;
+        if (!Prefs.Correction || !(Prefs.CorrectionModel.IsDownloaded() || Corrector.Shared.IsReady))
+        {
+            hud.Flash(S.T("改写要用本机大模型：先在 设置 › 纠错 里打开并下载", "Rewriting needs the local model: turn on correction in Settings › Correction and download it"), 3.5);
+            return;
+        }
+        Pending++;
+        hud.ShowTranscribing();
+        Changed?.Invoke();
+        var cancel = new CancellationTokenSource();
+        jobs.Add(cancel);
+        _ = RunRewrite(samples, selected, target, context, cancel);
+    }
+
+    async Task RunRewrite(float[] samples, Task<string> selected, TextInjector.Target? target, FocusContext? context, CancellationTokenSource cancel)
+    {
+        try
+        {
+            var hotwords = Prefs.Hotwords ? Prefs.VocabularyTerms.Concat(Learned.Hotwords).Concat(context?.Words() ?? []).ToList() : [];
+            var instruction = await engine.TranscribeAsync(samples, hotwords, cancel.Token);
+            var text = await selected;
+            if (cancel.IsCancellationRequested) return;
+            if (instruction.Text.Length == 0)
+            {
+                if (!IsRecording) hud.Flash(S.T("没有识别出文字", "No speech recognized"));
+                return;
+            }
+            hud.ShowWorking(text.Length == 0 ? S.T($"正在写：{instruction.Text}", $"Writing: {instruction.Text}")
+                                             : S.T($"正在改：{instruction.Text}", $"Rewriting: {instruction.Text}"));
+            await Corrector.Shared.ReadyAsync(cancel.Token);
+            var clock = Stopwatch.StartNew();
+            var result = await Corrector.Shared.RewriteAsync(text.Length == 0 ? null : text, instruction.Text, text.Length == 0 ? context : null);
+            Cadabra.Log.Write($"rewrote {text.Length} characters into {result.Length} in {clock.ElapsedMilliseconds} ms");
+            if (cancel.IsCancellationRequested) return;
+            Deliver(instruction, result, target, dictated: false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            Cadabra.Log.Write($"rewrite failed: {e}");
+            if (!IsRecording) hud.Flash(e is TimeoutException ? S.T("改写超时了", "The rewrite took too long") : e.Message, 3);
+        }
+        finally
+        {
+            jobs.Remove(cancel);
+            Pending--;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Types or copies the text. <paramref name="dictated"/>: the user's own words (learned from, the trailing
+    /// period setting applied), not a rewrite. <paramref name="live"/>: the words may already be in the field
+    /// (<see cref="LiveTyper"/>); they are turned into the final text there.
+    /// </summary>
+    void Deliver(Transcript transcript, string text, TextInjector.Target? target, bool dictated = true, bool live = false)
+    {
+        if (dictated && Prefs.DropTrailingPeriod && text.Length > 0 && "。.".Contains(text[^1])) text = text[..^1];
         if (text.Length == 0)
         {
+            if (live) typer.Clear();
             if (!IsRecording) hud.Flash(S.T("没有识别出文字", "No speech recognized"));
             return;
         }
         var id = History.Add(transcript, text);
         TextInjector.Refusal? refusal = null;
-        bool pasted = false;
-        if (Prefs.AutoPaste)
+        bool pasted = false, leftBehind = false, overLive = false;
+        if (live && typer.Typed.Length > 0)
         {
+            if (typer.Finish(text, Prefs.RestoreClipboard)) pasted = overLive = true;
+            else
+            {
+                // Part of it is already in a field that can't be reached now: pasting all of it on top would
+                // write the start twice, so it only goes on the clipboard.
+                leftBehind = true;
+                refusal = TextInjector.Refusal.FocusMoved;
+            }
+        }
+        else if (Prefs.AutoPaste)
+        {
+            if (live) typer.End();
             refusal = TextInjector.Paste(text, Prefs.RestoreClipboard, target);
             pasted = refusal == null;
         }
         if (!pasted) TextInjector.Copy(text);
-        Cadabra.Log.Write(pasted ? "pasted" : $"copied ({refusal?.ToString() ?? "auto-paste off"})");
+        Cadabra.Log.Write(pasted ? (overLive ? "pasted over the live text" : "pasted") : $"copied ({refusal?.ToString() ?? "auto-paste off"})");
         if (pasted)
         {
             // The user's clipboard goes back once the text shows up in the field; if the field can be read
@@ -355,7 +520,7 @@ internal sealed class AppController : IDisposable
                 if (landed == false && !IsRecording) hud.Flash(S.T("没能粘贴：已复制，Ctrl+V 粘贴", "Couldn’t paste. Copied: press Ctrl+V"));
             };
             check.Start();
-            if (Prefs.LearnFromEdits)
+            if (dictated && Prefs.LearnFromEdits)
             {
                 EditWatcher.Shared.Begin(text, edited =>
                 {
@@ -367,6 +532,9 @@ internal sealed class AppController : IDisposable
         if (IsRecording) return;
         switch (refusal)
         {
+            case TextInjector.Refusal.FocusMoved when leftBehind:
+                hud.Flash(S.T("输入框换了：完整结果已复制，Ctrl+V 粘贴", "The field changed: the whole text is copied, press Ctrl+V"));
+                break;
             case TextInjector.Refusal.FocusMoved:
                 hud.Flash(S.T("窗口换了，没有粘贴：已复制，Ctrl+V 粘贴", "Focus moved, so nothing was pasted. Copied: press Ctrl+V"));
                 break;

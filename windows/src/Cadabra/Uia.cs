@@ -53,6 +53,18 @@ internal static class Uia
         return null;
     }) is { } t ? (t.Item1, t.Item2) : null;
 
+    /// <summary>
+    /// The selected text in <paramref name="field"/>: empty when nothing is selected, null when the app
+    /// doesn't say (no TextPattern, or it took too long).
+    /// </summary>
+    public static string? Selected(Field field) => Within(() =>
+    {
+        if (!field.Element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
+        if (text.SupportedTextSelection == SupportedTextSelection.None) return null;
+        var ranges = text.GetSelection();
+        return string.Concat(ranges.Select(r => r.GetText(100_000)));
+    });
+
     /// <summary>The text around the caret in the focused field, for the decoder and the corrector.</summary>
     public static FocusContext? Context()
     {

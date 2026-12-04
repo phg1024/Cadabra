@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)] [string] $Target,       # TestTarget.exe
     [Parameter(Mandatory)] [string] $ModelDir,     # the SenseVoice model folder
     [Parameter(Mandatory)] [string] $Golden,       # tests/golden.json
+    [string] $LlmModel = '',                       # a small GGUF for the rewrite key (skipped without one)
     [string] $OutDir = "$PWD/e2e-out"
 )
 $ErrorActionPreference = 'Stop'
@@ -80,11 +81,16 @@ try {
     Start-Sleep -Milliseconds 800
     Shot '0-ready'
 
-    # 1. Hold right Alt, talk, release: the words go into the box.
+    # 1. Hold right Alt, talk, release: the words so far are typed while talking, and the final text
+    #    takes their place.
     [CadabraKeys]::Key(0xA5, $false, $true)
     Start-Sleep -Milliseconds 1500
     Shot '1-recording'
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 1400
+    $draft = BoxText
+    if ($draft.Length -eq 0) { $failures += 'live preview: nothing was typed while talking' } else { Write-Host "live preview: ok ($draft)" }
+    Shot '1b-live'
+    Start-Sleep -Milliseconds 100
     [CadabraKeys]::Key(0xA5, $true, $true)
     Start-Sleep -Milliseconds 300
     Shot '2-transcribing'
@@ -104,19 +110,17 @@ try {
     Shot '4-tapped'
     [CadabraKeys]::Key(0xA5, $false, $true); Start-Sleep -Milliseconds 60; [CadabraKeys]::Key(0xA5, $true, $true)
     try {
-        WaitFor { (BoxText).Length -gt $before.Length } 30 'the second dictation'
-        Start-Sleep -Milliseconds 500
-        $added = (BoxText).Substring($before.Length)
-        if ($added -ne $expected) { $failures += "tap to start: added '$added', expected '$expected'" } else { Write-Host 'tap to start: ok' }
+        WaitFor { (BoxText) -eq ($before + $expected) } 30 'the second dictation'
+        Write-Host 'tap to start: ok'
     } catch {
-        $failures += "tap to start: nothing was added ($(BoxText))"
+        $failures += "tap to start: box has '$(BoxText)', expected '$before$expected'"
     }
     Start-Sleep -Milliseconds 1500
 
-    # 3. Esc while recording cancels: nothing is typed.
+    # 3. Esc while recording cancels: what was typed meanwhile comes out again.
     $before = BoxText
     [CadabraKeys]::Key(0xA5, $false, $true)
-    Start-Sleep -Milliseconds 1200
+    Start-Sleep -Milliseconds 2200
     [CadabraKeys]::Key(0x1B, $false, $false); [CadabraKeys]::Key(0x1B, $true, $false)
     Start-Sleep -Milliseconds 200
     [CadabraKeys]::Key(0xA5, $true, $true)
@@ -134,6 +138,43 @@ try {
     Start-Sleep -Milliseconds 200; [CadabraKeys]::Key(0xA5, $true, $true)
     Start-Sleep -Milliseconds 3000
     if ((BoxText).Length -gt $before.Length + 2) { $failures += "chord: a dictation was typed ('$(BoxText)')" } else { Write-Host 'chord is not a dictation: ok' }
+
+    # 5. The rewrite key with the correction model: select everything, hold right Ctrl, say what to do
+    #    (here the same recording), release: the selection is replaced by the model's answer.
+    if ($LlmModel) {
+        Stop-Process -Id $cadabra.Id -Force
+        $cadabra.WaitForExit()
+        '{ "onboarded": true, "sounds": false, "correction": true, "correctionModel": "qwen4B" }' | Set-Content -Encoding UTF8 (Join-Path $data 'settings.json')
+        $env:CADABRA_LLM_MODEL = $LlmModel
+        $readies = ([regex]::Matches((LogText), ' ready')).Count
+        $cadabra = Start-Process -FilePath $App -PassThru
+        WaitFor { ([regex]::Matches((LogText), ' ready')).Count -gt $readies } 90 'Cadabra to start again'
+        WaitFor { ([CadabraKeys]::Foreground()) -eq 'Cadabra test target' } 20 'the test window in front'
+        Start-Sleep -Milliseconds 3000   # the model loads meanwhile; the rewrite waits for it anyway
+        $before = BoxText
+        [CadabraKeys]::Key(0xA2, $false, $false); [CadabraKeys]::Key(0x41, $false, $false)
+        [CadabraKeys]::Key(0x41, $true, $false); [CadabraKeys]::Key(0xA2, $true, $false)
+        Start-Sleep -Milliseconds 500
+        [CadabraKeys]::Key(0xA3, $false, $true)
+        Start-Sleep -Milliseconds 1500
+        Shot '6-rewrite-recording'
+        Start-Sleep -Milliseconds 1500
+        [CadabraKeys]::Key(0xA3, $true, $true)
+        Start-Sleep -Milliseconds 1500
+        Shot '7-rewriting'
+        try {
+            WaitFor { (LogText) -match 'rewrote \d+ characters' -or (LogText) -match 'rewrite failed' } 150 'the rewrite'
+            Start-Sleep -Milliseconds 1500
+            $m = [regex]::Match((LogText), 'rewrote (\d+) characters into (\d+)')
+            if (-not $m.Success) { $failures += 'rewrite: failed (see the log)' }
+            elseif ([int]$m.Groups[1].Value -ne $before.Length) { $failures += "rewrite: read $($m.Groups[1].Value) selected characters, the box had $($before.Length)" }
+            elseif ((BoxText) -eq $before -or (BoxText).Length -eq 0) { $failures += "rewrite: the box wasn't replaced ('$(BoxText)')" }
+            else { Write-Host "rewrite key: ok ($(BoxText))" }
+        } catch {
+            $failures += "rewrite: $_"
+        }
+        Shot '8-rewritten'
+    }
 } finally {
     Shot '9-end'
     if ($cadabra -and -not $cadabra.HasExited) { Stop-Process -Id $cadabra.Id -Force }

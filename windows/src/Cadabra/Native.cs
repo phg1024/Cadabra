@@ -97,6 +97,12 @@ internal static unsafe partial class Native
         u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0), dwExtraInfo = marker } },
     };
 
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int size);
+
     // Windows
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();

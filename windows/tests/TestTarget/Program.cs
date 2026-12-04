@@ -8,6 +8,8 @@ var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "testt
 var form = new Form { Text = "Cadabra test target", Width = 900, Height = 420, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
 var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, Font = new Font("Microsoft YaHei UI", 14f), Text = args.Length > 1 ? args[1] : "" };
 form.Controls.Add(box);
+// A multiline TextBox has no Ctrl+A of its own.
+box.KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.A) { box.SelectAll(); e.SuppressKeyPress = true; } };
 box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
 form.Shown += (_, _) =>
 {
