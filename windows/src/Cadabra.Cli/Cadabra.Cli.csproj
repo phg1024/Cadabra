@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- cadabra-cli: transcribe files, run the correction model, check against the Mac's answers. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>cadabra-cli</AssemblyName>
+    <RootNamespace>Cadabra.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Cadabra.Core\Cadabra.Core.csproj" />
+  </ItemGroup>
+  <!-- From fetch-deps.ps1: llama.cpp's libraries next to the program, the speech model in model\. -->
+  <ItemGroup>
+    <None Include="..\..\deps\llama\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\deps\model\model.int8.onnx;..\..\deps\model\tokens.txt;..\..\deps\model\LICENSE" Link="model\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" Condition="Exists('..\..\deps\model\model.int8.onnx')" />
+  </ItemGroup>
+</Project>

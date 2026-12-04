@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Cadabra;
+
+Console.OutputEncoding = Encoding.UTF8;
+S.Override = UILanguage.En;
+if (args.Length == 0) return Usage();
+
+switch (args[0])
+{
+    case "transcribe": return await Transcribe(args[1..]);
+    case "golden" when args.Length >= 2: return await Golden(args[1], args.Length > 2 ? args[2] : null);
+    case "correct" when args.Length >= 2: return await Correct(args[1..]);
+    case "key" when args.Length >= 2:
+        foreach (var text in args[1..]) Console.WriteLine($"{text}\t{Phonetic.Key(text)}");
+        return 0;
+    default: return Usage();
+}
+
+static int Usage()
+{
+    Console.WriteLine("""
+        cadabra-cli transcribe [--hotwords "a, b"] [--language auto|zh|en|yue|ja|ko] files.wav...
+        cadabra-cli golden tests/golden.json [model dir]   compare with the Mac version's transcripts
+        cadabra-cli correct "text" [--vocabulary "a, b"]    run the correction model (CADABRA_LLM_MODEL=path.gguf)
+        cadabra-cli key text...                             the sound-alike key
+        The SenseVoice model: CADABRA_MODEL_DIR, or the model folder next to the program.
+        """);
+    return 2;
+}
+
+static string? Option(List<string> args, string name)
+{
+    int i = args.IndexOf(name);
+    if (i < 0 || i + 1 >= args.Count) return null;
+    var value = args[i + 1];
+    args.RemoveRange(i, 2);
+    return value;
+}
+
+static async Task<AsrEngine> LoadEngine(string? modelDir, Language language)
+{
+    var engine = new AsrEngine();
+    var clock = Stopwatch.StartNew();
+    await engine.LoadAsync(modelDir ?? AsrEngine.DefaultModelDirectory(), language);
+    Console.WriteLine($"model loaded in {clock.Elapsed.TotalSeconds:0.00} s (language {language.Code()})");
+    return engine;
+}
+
+static async Task<int> Transcribe(string[] arguments)
+{
+    var files = arguments.ToList();
+    var hotwords = Preferences.TermsIn(Option(files, "--hotwords") ?? "");
+    var language = Enum.TryParse<Language>(Option(files, "--language") ?? "auto", true, out var l) ? l : Language.Auto;
+    using var engine = await LoadEngine(null, language);
+    foreach (var file in files)
+    {
+        var t = await engine.TranscribeAsync(AudioFile.Load16kMono(file), hotwords);
+        var text = LearnedFixes.Shared.Apply(RepeatedEnding.Fix(t.Text));
+        Console.WriteLine($"{t.Duration:0.0}s audio, {t.Latency * 1000:0} ms | {text}");
+    }
+    return 0;
+}
+
+/// <summary>
+/// Transcribes every recording in the golden file and compares the text with the Mac version's, word for
+/// word. Files are relative to the golden file; "model:" ones to the model folder.
+/// </summary>
+static async Task<int> Golden(string goldenPath, string? modelDir)
+{
+    modelDir ??= AsrEngine.DefaultModelDirectory();
+    var cases = JsonSerializer.Deserialize<List<GoldenCase>>(File.ReadAllText(goldenPath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    using var engine = await LoadEngine(modelDir, Language.Auto);
+    var root = Path.GetDirectoryName(Path.GetFullPath(goldenPath))!;
+    int failed = 0;
+    var learned = new LearnedFixes(null);
+    foreach (var c in cases)
+    {
+        var path = c.File.StartsWith("model:") ? Path.Combine(modelDir!, c.File["model:".Length..]) : Path.Combine(root, c.File);
+        var t = await engine.TranscribeAsync(AudioFile.Load16kMono(path), Preferences.TermsIn(c.Hotwords));
+        var text = learned.Apply(RepeatedEnding.Fix(t.Text));
+        bool ok = text == c.Text;
+        if (!ok) failed++;
+        Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {c.File} [{c.Hotwords}] {t.Latency * 1000:0} ms | {text}");
+        if (!ok) Console.WriteLine($"     expected: {c.Text}");
+    }
+    Console.WriteLine($"{cases.Count - failed}/{cases.Count} match the Mac version");
+    return failed == 0 ? 0 : 1;
+}
+
+static async Task<int> Correct(string[] arguments)
+{
+    var rest = arguments.ToList();
+    var vocabulary = Option(rest, "--vocabulary") ?? "";
+    var path = Environment.GetEnvironmentVariable("CADABRA_LLM_MODEL");
+    if (path == null) { Console.WriteLine("set CADABRA_LLM_MODEL to a .gguf file"); return 2; }
+    var clock = Stopwatch.StartNew();
+    if (Corrector.Shared.LoadForCommandLine(path) is { } error) { Console.WriteLine($"load failed: {error}"); return 1; }
+    Console.WriteLine($"correction model loaded in {clock.Elapsed.TotalSeconds:0.0} s");
+    int status = 0;
+    foreach (var text in rest)
+    {
+        clock.Restart();
+        try
+        {
+            var fixedText = await Corrector.Shared.CorrectAsync(text, vocabulary, keep: Preferences.TermsIn(vocabulary));
+            Console.WriteLine($"{clock.ElapsedMilliseconds} ms | {text} -> {fixedText}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"{clock.ElapsedMilliseconds} ms | {text} -> left as it was ({e.GetType().Name}: {e.Message})");
+            if (e is not InvalidDataException and not TimeoutException) status = 1;
+        }
+    }
+    Corrector.Shared.Dispose();
+    return status;
+}
+
+sealed record GoldenCase(string File, string Hotwords, string Text);

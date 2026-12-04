@@ -1,0 +1,112 @@
+[
+  {
+    "file": "audio/cadabra.wav",
+    "hotwords": "",
+    "text": "tbra是一个在本机运行的语音输入法。"
+  },
+  {
+    "file": "audio/github.wav",
+    "hotwords": "",
+    "text": "记得把代码push到gthub上，然后告诉我。"
+  },
+  {
+    "file": "audio/homelink.wav",
+    "hotwords": "",
+    "text": "这个home link的按钮在哪里？"
+  },
+  {
+    "file": "audio/long.wav",
+    "hotwords": "",
+    "text": "我们先把录音切成几段，每段不超过12秒，然后一段一段地识别，最后再把文字拼起来。这样长一点的话也不会丢掉中间的内容，最后用纠错模型再检查一遍有没有听错的词。"
+  },
+  {
+    "file": "audio/python.wav",
+    "hotwords": "",
+    "text": "今天下午我们用kion写一个小工具。"
+  },
+  {
+    "file": "audio/report.wav",
+    "hotwords": "",
+    "text": "Please send me the report before Friday and copy the whole team."
+  },
+  {
+    "file": "model:test_wavs/en.wav",
+    "hotwords": "",
+    "text": "The tribal chieftain called for the boy and presented him with 50 pieces of code."
+  },
+  {
+    "file": "model:test_wavs/ja.wav",
+    "hotwords": "",
+    "text": "うちの中学は弁当制で持っていきない場合は50円の学校販売のパンを買う。"
+  },
+  {
+    "file": "model:test_wavs/ko.wav",
+    "hotwords": "",
+    "text": "조금만 생각을 하면서 살면 훨씬 편할 거야."
+  },
+  {
+    "file": "model:test_wavs/yue.wav",
+    "hotwords": "",
+    "text": "呢几个字都表达唔到我想讲嘅意思。"
+  },
+  {
+    "file": "model:test_wavs/zh.wav",
+    "hotwords": "",
+    "text": "开饭时间早上9点至下午5点。"
+  },
+  {
+    "file": "audio/cadabra.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "cadabra是一个在本机运行的语音输入法。"
+  },
+  {
+    "file": "audio/github.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "记得把代码push到github上，然后告诉我。"
+  },
+  {
+    "file": "audio/homelink.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "这个homelink的按钮在哪里？"
+  },
+  {
+    "file": "audio/long.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "我们先把录音切成几段，每段不超过12秒，然后一段一段地识别，最后再把文字拼起来。这样长一点的话也不会丢掉中间的内容，最后用纠错模型再检查一遍有没有听错的词。"
+  },
+  {
+    "file": "audio/python.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "今天下午我们用python写一个小工具。"
+  },
+  {
+    "file": "audio/report.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "Please send me the report before Friday and copy the whole team."
+  },
+  {
+    "file": "model:test_wavs/en.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "The tribal chieftain called for the boy and presented him with 50 pieces of code."
+  },
+  {
+    "file": "model:test_wavs/ja.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "うちの中学は弁当制で持っていきない場合は50円の学校販売のパンを買う。"
+  },
+  {
+    "file": "model:test_wavs/ko.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "조금만 생각을 하면서 살면 훨씬 편할 거야."
+  },
+  {
+    "file": "model:test_wavs/yue.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "呢几个字都表达唔到我想讲嘅意思。"
+  },
+  {
+    "file": "model:test_wavs/zh.wav",
+    "hotwords": "HomeLink, Cadabra, GitHub, Python, Friday",
+    "text": "开饭时间早上9点至下午5点。"
+  }
+]

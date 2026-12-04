@@ -1,0 +1,61 @@
+# Cadabra for Windows
+
+Dictation that runs on your own PC, like the Mac app: hold a key, talk, let go, and the words are typed
+where the cursor is. Speech is recognized by SenseVoice-Small on this computer; an optional local Qwen
+model checks the text for misheard words. Neither the audio nor the text leaves the computer.
+
+**Status: early.** It builds and passes its tests on GitHub's Windows machines (see below), but it hasn't
+been used on a real Windows PC yet.
+
+## Using it
+
+1. Download `Cadabra-windows-x64.zip` from the latest run of the
+   [Windows workflow](../../actions/workflows/windows.yml) (Artifacts, at the bottom of a run), unzip it
+   anywhere, and run `Cadabra.exe`. Nothing to install; .NET is included.
+2. Windows may warn that the app is from an unknown publisher (it isn't signed): **More info › Run anyway**.
+3. Cadabra sits in the tray (the notification area). Hold **right Alt**, talk, release. Or tap right Alt
+   to start and tap it again when you're done. **Esc** cancels.
+4. Click the tray icon for Settings: the key (right Alt, right Ctrl, left Alt or left Ctrl), how it
+   triggers, the language, the microphone, your words, and correction.
+
+What it does the same way as on the Mac:
+
+- the same speech model and decoding, with your words favoured (checked: it gives the Mac version's exact
+  transcripts on the test recordings in `tests/golden.json`)
+- reading the text around the cursor for names and terms (UI Automation; password fields are skipped)
+- the optional correction model (the same two Qwen downloads), with the same checks on its answers
+- learning from your fixes right after a dictation, and from fixes made in History; `learned.json` has the
+  same format, so the Mac's file can be copied to `%APPDATA%\Cadabra`
+
+Not there yet: the live preview while talking, the rewrite key, agent plugins, updates.
+
+Files: settings, history and learned fixes in `%APPDATA%\Cadabra`; downloaded models and the log in
+`%LOCALAPPDATA%\Cadabra`.
+
+## Building
+
+Needs the .NET 10 SDK and PowerShell 7.
+
+```powershell
+./windows/fetch-deps.ps1            # the speech model and llama.cpp into windows/deps
+dotnet test windows/tests/Cadabra.Core.Tests
+dotnet publish windows/src/Cadabra -c Release -o out/app
+```
+
+`src/Cadabra.Core` is plain .NET (speech, the hotword decoder, correction, learning) and its tests run on
+any system; `src/Cadabra` is the Windows app (tray, keyboard hook, microphone, typing); `src/Cadabra.Cli`
+transcribes files and runs the correction model from the command line.
+
+## How it's tested
+
+`.github/workflows/windows.yml` runs on `windows-latest`:
+
+- the unit tests, ported from the Mac version's
+- `cadabra-cli golden`: every recording in `tests/golden.json` must come out exactly as the Mac version
+  transcribed it, with and without hotwords
+- the correction model loads and answers (a tiny Qwen on the CPU)
+- `tests/e2e.ps1` on the runner's desktop: Cadabra with a WAV file standing in for the microphone, a test
+  window in front, and the key pressed and released by `SendInput`; the words must land in the window.
+  Hold-to-talk, tap-to-start, Esc and Alt+F (not a dictation) are covered, with screenshots
+
+The test recordings in `tests/audio` were made with macOS's speech synthesis.

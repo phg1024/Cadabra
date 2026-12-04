@@ -1,0 +1,36 @@
+// TestTarget <output file> [initial text]
+// Shows a text box with the caret at the end, keeps itself in front, and writes the box's text to the file
+// whenever it changes.
+using System.Runtime.InteropServices;
+
+ApplicationConfiguration.Initialize();
+var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "testtarget.txt");
+var form = new Form { Text = "Cadabra test target", Width = 900, Height = 420, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, Font = new Font("Microsoft YaHei UI", 14f), Text = args.Length > 1 ? args[1] : "" };
+form.Controls.Add(box);
+box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
+form.Shown += (_, _) =>
+{
+    File.WriteAllText(output, box.Text);
+    Front(form);
+    box.Focus();
+    box.SelectionStart = box.TextLength;
+};
+// The test may start other windows; take the focus back until the first text arrives.
+var keep = new System.Windows.Forms.Timer { Interval = 500 };
+keep.Tick += (_, _) => { if (GetForegroundWindow() != form.Handle) { Front(form); box.Focus(); box.SelectionStart = box.TextLength; } };
+keep.Start();
+Application.Run(form);
+
+static void Front(Form form)
+{
+    // Windows only lets the app in front give the focus away; pressing Alt makes it allow this one.
+    keybd_event(0x12, 0, 0, 0);
+    keybd_event(0x12, 0, 2, 0);
+    SetForegroundWindow(form.Handle);
+    form.Activate();
+}
+
+[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, nuint extra);

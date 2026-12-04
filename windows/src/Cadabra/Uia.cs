@@ -1,0 +1,97 @@
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
+
+namespace Cadabra.App;
+
+/// <summary>
+/// The focused text field of the app in front, through UI Automation: its text, where the caret is, and
+/// whether it is a password field. Every call runs on a worker thread with a short time limit, since a hung
+/// app would otherwise hold it up indefinitely. Apps that don't expose their text simply give nothing.
+/// </summary>
+internal static class Uia
+{
+    static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(400);
+
+    public sealed record Field(AutomationElement Element, int[] RuntimeId, bool IsPassword);
+
+    static T? Within<T>(Func<T?> read) where T : class
+    {
+        var task = Task.Run(() => { try { return read(); } catch (Exception) { return null; } });
+        return task.Wait(Limit) ? task.Result : null;
+    }
+
+    public static Field? Focused() => Within(() =>
+    {
+        var element = AutomationElement.FocusedElement;
+        if (element == null) return null;
+        if (element.Current.ProcessId == Environment.ProcessId) return null;
+        return new Field(element, element.GetRuntimeId(), element.Current.IsPassword);
+    });
+
+    public static bool Same(Field a, Field b) => a.RuntimeId.SequenceEqual(b.RuntimeId);
+
+    /// <summary>The field's whole text, and the caret as a UTF-16 offset into it (null when the app doesn't say).</summary>
+    public static (string Text, int? Caret)? Read(Field field) => Within<Tuple<string, int?>>(() =>
+    {
+        var element = field.Element;
+        if (element.TryGetCurrentPattern(TextPattern.Pattern, out var p) && p is TextPattern text)
+        {
+            var document = text.DocumentRange;
+            var all = document.GetText(100_000);
+            int? caret = null;
+            var selection = text.GetSelection();
+            if (selection.Length > 0)
+            {
+                var before = document.Clone();
+                before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection[0], TextPatternRangeEndpoint.Start);
+                caret = before.GetText(100_000).Length;
+            }
+            return Tuple.Create(all, caret);
+        }
+        if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var v) && v is ValuePattern value)
+            return Tuple.Create(value.Current.Value ?? "", (int?)null);
+        return null;
+    }) is { } t ? (t.Item1, t.Item2) : null;
+
+    /// <summary>The text around the caret in the focused field, for the decoder and the corrector.</summary>
+    public static FocusContext? Context()
+    {
+        var field = Focused();
+        if (field == null || field.IsPassword) return null;
+        if (Read(field) is not { } read || read.Text.Length == 0) return null;
+        var context = FocusContext.Around(read.Text, read.Caret ?? read.Text.Length);
+        return context.IsEmpty ? null : context;
+    }
+
+    /// <summary>Where the caret is on screen, if the app says.</summary>
+    public static System.Drawing.Rectangle? CaretRect()
+    {
+        var hwnd = Native.GetForegroundWindow();
+        var info = new Native.GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.GUITHREADINFO>() };
+        uint thread = Native.GetWindowThreadProcessId(hwnd, out _);
+        if (Native.GetGUIThreadInfo(thread, ref info) && info.hwndCaret != IntPtr.Zero)
+        {
+            var point = new System.Drawing.Point(info.rcCaret.Left, info.rcCaret.Top);
+            Native.ClientToScreen(info.hwndCaret, ref point);
+            int h = Math.Max(info.rcCaret.Bottom - info.rcCaret.Top, 16);
+            return new System.Drawing.Rectangle(point, new System.Drawing.Size(2, h));
+        }
+        return Within<object>(() =>
+        {
+            var field = AutomationElement.FocusedElement;
+            if (field == null || !field.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
+            var selection = text.GetSelection();
+            if (selection.Length == 0) return null;
+            var rects = selection[0].GetBoundingRectangles();
+            if (rects.Length == 0)
+            {
+                var probe = selection[0].Clone();
+                probe.ExpandToEnclosingUnit(TextUnit.Character);
+                rects = probe.GetBoundingRectangles();
+            }
+            if (rects.Length == 0 || rects[0].Height <= 0) return null;
+            var r = rects[0];
+            return (object)new System.Drawing.Rectangle((int)r.X, (int)r.Y, Math.Max(2, (int)r.Width), (int)r.Height);
+        }) as System.Drawing.Rectangle?;
+    }
+}

@@ -1,0 +1,149 @@
+using Microsoft.Win32;
+
+namespace Cadabra.App;
+
+internal static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        // One Cadabra per user session: a second launch just opens the first one's settings.
+        using var single = new Mutex(true, @"Local\Cadabra.SingleInstance", out bool first);
+        if (!first)
+        {
+            using var signal = EventWaitHandle.TryOpenExisting(@"Local\Cadabra.ShowSettings", out var e) ? e : null;
+            signal?.Set();
+            return 0;
+        }
+        ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.System);
+        Cadabra.Log.Write($"Cadabra {typeof(Program).Assembly.GetName().Version} starting");
+        var prefs = Preferences.Load();
+        Preferences.Current = prefs;
+        using var tray = new Tray(prefs);
+        Application.Run(tray);
+        return 0;
+    }
+}
+
+/// <summary>Starting with Windows, through the user's Run key.</summary>
+internal static class Startup
+{
+    const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public static bool Enabled
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            return key?.GetValue("Cadabra") is string;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            if (value) key.SetValue("Cadabra", $"\"{Environment.ProcessPath}\"");
+            else key.DeleteValue("Cadabra", false);
+        }
+    }
+}
+
+/// <summary>The tray icon and its menu; the application's context.</summary>
+internal sealed class Tray : ApplicationContext
+{
+    readonly NotifyIcon icon;
+    readonly AppController app;
+    readonly ToolStripMenuItem status, toggle, history, settings, quit;
+    readonly Icon normal, recording;
+    readonly EventWaitHandle showSettings = new(false, EventResetMode.AutoReset, @"Local\Cadabra.ShowSettings");
+    SettingsForm? settingsForm;
+    HistoryForm? historyForm;
+    // A hidden window that owns the UI thread's synchronization context before anything else needs it.
+    readonly Control marshal = new();
+
+    public Tray(Preferences prefs)
+    {
+        marshal.CreateControl();
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        using (var stream = typeof(Tray).Assembly.GetManifestResourceStream("Cadabra.ico")!) normal = new Icon(stream, SystemInformation.SmallIconSize);
+        recording = WithDot(normal);
+        app = new AppController(prefs, new HistoryStore(HistoryStore.DefaultPath));
+        status = new ToolStripMenuItem { Enabled = false };
+        toggle = new ToolStripMenuItem("", null, (_, _) => app.ToggleFromMenu());
+        history = new ToolStripMenuItem("", null, (_, _) => ShowHistory());
+        settings = new ToolStripMenuItem("", null, (_, _) => ShowSettings());
+        quit = new ToolStripMenuItem("", null, (_, _) => ExitThread());
+        var menu = new ContextMenuStrip();
+        menu.Items.AddRange([status, new ToolStripSeparator(), toggle, history, settings, new ToolStripSeparator(), quit]);
+        icon = new NotifyIcon { Icon = normal, ContextMenuStrip = menu, Visible = true, Text = "Cadabra" };
+        icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
+        app.Changed += Refresh;
+        Refresh();
+        app.Launch();
+        // A second launch asks for Settings.
+        ThreadPool.RegisterWaitForSingleObject(showSettings, (_, _) => marshal.BeginInvoke(new Action(ShowSettings)), null, -1, false);
+        if (!prefs.Onboarded)
+        {
+            prefs.Onboarded = true;
+            prefs.Save();
+            icon.ShowBalloonTip(8000, "Cadabra", S.T($"Cadabra 在后台运行。按住 {prefs.Hotkey.Title()} 说话，松开后文字会打到光标处。",
+                                                     $"Cadabra runs in the background. Hold {prefs.Hotkey.Title()} and talk; release and the text goes where the cursor is."), ToolTipIcon.Info);
+        }
+        if (Environment.GetEnvironmentVariable("CADABRA_SHOW_SETTINGS") == "1") ShowSettings();
+    }
+
+    static Icon WithDot(Icon source)
+    {
+        using var bitmap = source.ToBitmap();
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int d = bitmap.Width / 2;
+            using var red = new SolidBrush(Color.FromArgb(255, 69, 58));
+            g.FillEllipse(red, bitmap.Width - d, bitmap.Height - d, d, d);
+        }
+        return Icon.FromHandle(bitmap.GetHicon());
+    }
+
+    void Refresh()
+    {
+        status.Text = app.StatusLine;
+        toggle.Text = app.IsRecording ? S.T("结束听写", "Finish dictation") : S.T("开始听写", "Start dictation");
+        toggle.Enabled = app.Model == AppController.ModelState.Ready;
+        history.Text = S.T("历史记录…", "History…");
+        settings.Text = S.T("设置…", "Settings…");
+        quit.Text = S.T("退出 Cadabra", "Quit Cadabra");
+        icon.Icon = app.IsRecording ? recording : normal;
+        var tip = $"Cadabra — {app.StatusLine}";
+        icon.Text = tip.Length > 63 ? tip[..63] : tip;
+        settingsForm?.UpdateFrom(app);
+    }
+
+    void ShowSettings()
+    {
+        if (settingsForm is { IsDisposed: false }) { settingsForm.Activate(); return; }
+        settingsForm = new SettingsForm(app);
+        settingsForm.Show();
+        settingsForm.Activate();
+    }
+
+    void ShowHistory()
+    {
+        if (historyForm is { IsDisposed: false }) { historyForm.Activate(); return; }
+        historyForm = new HistoryForm(app);
+        historyForm.Show();
+        historyForm.Activate();
+    }
+
+    protected override void ExitThreadCore()
+    {
+        icon.Visible = false;
+        app.Dispose();
+        base.ExitThreadCore();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { icon.Dispose(); marshal.Dispose(); showSettings.Dispose(); }
+        base.Dispose(disposing);
+    }
+}
