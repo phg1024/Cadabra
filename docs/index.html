@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cadabra · 开口说，剩下的交给 AI</title>
-<meta name="description" content="Cadabra: say the word, AI does the rest. On-device dictation for macOS: prompt your coding agent, draft a doc or answer a message by voice, Chinese and English mixed. 开口说，剩下的交给 AI。">
+<meta name="description" content="Cadabra: say the word, AI does the rest. On-device dictation for macOS and Windows: prompt your coding agent, draft a doc or answer a message by voice, Chinese and English mixed. 开口说，剩下的交给 AI。">
 <meta property="og:title" content="Cadabra">
-<meta property="og:description" content="Say the word. AI does the rest. On-device dictation for macOS. 开口说，剩下的交给 AI。">
+<meta property="og:description" content="Say the word. AI does the rest. On-device dictation for macOS and Windows. 开口说，剩下的交给 AI。">
 <meta property="og:image" content="https://phg1024.github.io/Cadabra/images/banner.jpg?v=1.4.2">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2347A3FB'/%3E%3Cstop offset='0.5' stop-color='%23546BFA'/%3E%3Cstop offset='1' stop-color='%239E52F2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cg fill='%23fff'%3E%3Crect x='13.44' y='26.94' width='3.84' height='10.11' rx='1.92'/%3E%3Crect x='20.42' y='18.75' width='3.84' height='26.50' rx='1.92'/%3E%3Crect x='26.88' y='10.88' width='3.84' height='42.24' rx='1.92'/%3E%3Crect x='33.22' y='20.99' width='3.84' height='22.02' rx='1.92'/%3E%3Crect x='40.00' y='15.33' width='3.84' height='33.34' rx='1.92'/%3E%3Crect x='46.66' y='24.93' width='3.84' height='14.14' rx='1.92'/%3E%3C/g%3E%3Cpolygon points='51.20,8.00 52.61,10.86 55.77,11.32 53.48,13.54 54.02,16.68 51.20,15.20 48.38,16.68 48.92,13.54 46.63,11.32 49.79,10.86' fill='%23F7C548' stroke='%23E09A1F' stroke-width='2.02' stroke-linejoin='round'/%3E%3Cpolygon points='51.20,8.00 52.61,10.86 55.77,11.32 53.48,13.54 54.02,16.68 51.20,15.20 48.38,16.68 48.92,13.54 46.63,11.32 49.79,10.86' fill='%23F7C548' stroke='%23F7C548' stroke-width='1.34' stroke-linejoin='round'/%3E%3Cpolygon points='13.44,48.32 14.29,50.04 16.18,50.31 14.81,51.64 15.13,53.53 13.44,52.64 11.75,53.53 12.07,51.64 10.70,50.31 12.59,50.04' fill='%23F7C548' stroke='%23E09A1F' stroke-width='1.21' stroke-linejoin='round'/%3E%3Cpolygon points='13.44,48.32 14.29,50.04 16.18,50.31 14.81,51.64 15.13,53.53 13.44,52.64 11.75,53.53 12.07,51.64 10.70,50.31 12.59,50.04' fill='%23F7C548' stroke='%23F7C548' stroke-width='0.81' stroke-linejoin='round'/%3E%3Ccircle cx='13.44' cy='14.08' r='1.09' fill='%23F7C548'/%3E%3Ccircle cx='51.20' cy='51.20' r='0.96' fill='%23F7C548'/%3E%3C/svg%3E">
 <style>
@@ -146,6 +146,11 @@ pre .c { color: #8f8ab3; }
 .step h3 { margin: 4px 0 6px; font-size: 18px; }
 .step p { margin: 0; color: var(--muted); font-size: 15.5px; }
 code { font: 0.9em ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
+.only { display: inline-block; vertical-align: 2px; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+        color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); }
+.platform { display: flex; align-items: center; gap: 10px; margin: 40px 0 26px; font-size: 21px; }
+.platform:first-of-type { margin-top: 0; }
+.platform svg { width: 22px; height: 22px; color: var(--brand); }
 .note { margin-top: 22px; font-size: 14.5px; color: var(--muted); }
 
 details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; }
@@ -197,13 +202,17 @@ footer p { margin: 14px 0 0; max-width: 820px; }
       <span lang="en">Say the word. <span class="grad">AI does the rest.</span></span>
     </h1>
     <p class="lead">
-      <span lang="zh">给 Claude、Codex、ChatGPT 下指令，写代码、写文档、回消息：说出来比打字快三倍，而且声音只留在你的 Mac 上。</span>
-      <span lang="en">Prompt your coding agent, draft a doc, answer a message: speaking is three times faster than typing, and your voice never leaves your Mac.</span>
+      <span lang="zh">给 Claude、Codex、ChatGPT 下指令，写代码、写文档、回消息：说出来比打字快三倍，而且声音只留在你的电脑上。</span>
+      <span lang="en">Prompt your coding agent, draft a doc, answer a message: speaking is three times faster than typing, and your voice never leaves your computer.</span>
     </p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/phg1024/Cadabra/releases/latest">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
-        <span lang="zh">免费下载</span><span lang="en">Download free</span>
+      <a class="btn primary" data-asset="mac" href="https://github.com/phg1024/Cadabra/releases/latest">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.61 2.79-.41 6.91 1.15 9.17.77 1.1 1.68 2.34 2.87 2.3 1.16-.05 1.59-.74 2.99-.74 1.39 0 1.79.74 3 .72 1.24-.02 2.03-1.12 2.78-2.23.88-1.28 1.24-2.52 1.26-2.59-.03-.01-2.42-.93-2.45-3.69ZM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28Z"/></svg>
+        <span lang="zh">下载 Mac 版</span><span lang="en">Download for Mac</span>
+      </a>
+      <a class="btn primary" data-asset="windows" href="https://github.com/phg1024/Cadabra/releases/latest">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.1H3zM11.4 3.9 21 2.5v8.6h-9.6zM3 12.1h7.4v7.1L3 18.1zM11.4 12.1H21v8.6l-9.6-1.4z"/></svg>
+        <span lang="zh">下载 Windows 版</span><span lang="en">Download for Windows</span>
       </a>
       <a class="btn ghost" href="https://github.com/phg1024/Cadabra">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.29-1.69-1.29-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.2 1.77 1.2 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
@@ -212,8 +221,8 @@ footer p { margin: 14px 0 0; max-width: 820px; }
     </div>
     <p class="meta">
       <span id="version"></span>
-      <span lang="zh">macOS 15 或更新 · Apple 芯片（M1 及以上） · 开源免费</span>
-      <span lang="en">macOS 15 or later · Apple silicon (M1 or newer) · Free and open source</span>
+      <span lang="zh">Mac：macOS 15 或更新、Apple 芯片 · Windows 10 / 11（64 位，预览版） · 开源免费</span>
+      <span lang="en">Mac: macOS 15 or later on Apple silicon · Windows 10 or 11 (64-bit, preview) · Free and open source</span>
     </p>
 
     <div class="shots">
@@ -258,7 +267,7 @@ footer p { margin: 14px 0 0; max-width: 820px; }
 <section id="features" class="alt">
   <div class="wrap">
     <h2><span lang="zh">为每天说很多话的人做的</span><span lang="en">Made for people who talk a lot</span></h2>
-    <p class="sub"><span lang="zh">Cadabra 住在菜单栏里。在任何 App 里按住一个键说话，松开，文字就出现在光标处，中英混着说也行。</span><span lang="en">Cadabra lives in your menu bar. In any app, hold a key, talk, let go, and the text appears at your cursor, Chinese and English mixed if you like.</span></p>
+    <p class="sub"><span lang="zh">Cadabra 住在 Mac 的菜单栏、Windows 的任务栏通知区域里。在任何 App 里按住一个键说话，松开，文字就出现在光标处，中英混着说也行。</span><span lang="en">Cadabra lives in the Mac menu bar or the Windows notification area. In any app, hold a key, talk, let go, and the text appears at your cursor, Chinese and English mixed if you like.</span></p>
     <div class="grid">
       <div class="card">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
@@ -277,7 +286,7 @@ footer p { margin: 14px 0 0; max-width: 820px; }
       </div>
       <div class="card">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
-        <h3><span lang="zh">用说话改文字</span><span lang="en">Rewrite by voice</span></h3>
+        <h3><span lang="zh">用说话改文字</span><span lang="en">Rewrite by voice</span><span class="only">Mac</span></h3>
         <p><span lang="zh">选中一段，按住右 ⌘ 说“翻译成英文”“写正式一点”“整理成三条”，松开就替换好了。本机 Qwen 模型完成，不联网。</span><span lang="en">Select text, hold right ⌘ and say “translate to English”, “make it formal” or “three bullet points”; let go and it's replaced. A local Qwen model does it, offline.</span></p>
       </div>
       <div class="card">
@@ -287,7 +296,7 @@ footer p { margin: 14px 0 0; max-width: 820px; }
       </div>
       <div class="card">
         <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg></div>
-        <h3><span lang="zh">和你的 agent 说话</span><span lang="en">Talk to your own agent</span></h3>
+        <h3><span lang="zh">和你的 agent 说话</span><span lang="en">Talk to your own agent</span><span class="only">Mac</span></h3>
         <p><span lang="zh">按住 Agent 键说话，文字交给你装的 <a href="https://github.com/phg1024/Cadabra/blob/main/docs/plugins.md">agent 插件</a>：发给你自己的助手，显示回复，还能读出来。</span><span lang="en">Hold the agent key and your words go to an <a href="https://github.com/phg1024/Cadabra/blob/main/docs/plugins.md">agent plugin</a> you install: it sends them to your own assistant, shows the answer and can read it aloud.</span></p>
       </div>
     </div>
@@ -297,13 +306,13 @@ footer p { margin: 14px 0 0; max-width: 820px; }
 <section id="privacy">
   <div class="wrap privacy">
     <div>
-      <h2><span lang="zh">你说的话，只留在你的 Mac 上</span><span lang="en">What you say stays on your Mac</span></h2>
+      <h2><span lang="zh">你说的话，只留在你的电脑上</span><span lang="en">What you say stays on your computer</span></h2>
       <p class="sub"><span lang="zh">识别模型 SenseVoice-Small 就打包在 App 里。没有账号，没有云端，不上传任何东西。</span><span lang="en">The SenseVoice-Small speech model ships inside the app. No account, no cloud, nothing uploaded.</span></p>
       <ul class="checks">
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
           <span><b lang="zh">识别完全离线。</b><b lang="en">Recognition is fully offline.</b> <span lang="zh">断网照样能用，录音只在内存里，识别完就丢掉。</span><span lang="en">It works with networking off; audio stays in memory and is dropped after recognition.</span></span></li>
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-          <span><b lang="zh">只有两种联网，都要你点了才会发生。</b><b lang="en">Only two kinds of network access, both on your click.</b> <span lang="zh">下载可选的纠错模型（来自 Hugging Face，校验 SHA-256），以及“检查更新”（问一下 GitHub 最新版本号，不会自己下载安装）。</span><span lang="en">Downloading the optional correction model (from Hugging Face, SHA-256 checked), and Check for Updates (asks GitHub for the latest version; never downloads or installs by itself).</span></span></li>
+          <span><b lang="zh">只有两种联网，都要你点了才会发生。</b><b lang="en">Only two kinds of network access, both on your click.</b> <span lang="zh">下载可选的纠错模型（来自 Hugging Face，校验 SHA-256），以及 Mac 上的“检查更新”（问一下 GitHub 最新版本号，不会自己下载安装）。</span><span lang="en">Downloading the optional correction model (from Hugging Face, SHA-256 checked), and, on the Mac, Check for Updates (asks GitHub for the latest version; never downloads or installs by itself).</span></span></li>
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
           <span><b lang="zh">Agent 插件只连它声明的地址。</b><b lang="en">An agent plugin reaches only what it declares.</b> <span lang="zh">按住 Agent 键说的话只交给你装的插件，插件只能访问它自己写明的地址，其他请求一律拦掉。不装插件，就没有这一项。</span><span lang="en">What you say with the agent key goes only to the plugin you installed, which can reach only the addresses it lists; every other request is blocked. No plugin, no traffic.</span></span></li>
         <li><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
@@ -316,6 +325,10 @@ footer p { margin: 14px 0 0; max-width: 820px; }
       <pre><span class="c"><span lang="zh"># 自己看看 Cadabra 有没有网络连接</span><span lang="en"># See for yourself: Cadabra's network connections</span></span>
 lsof -i -a -p $(pgrep -x Cadabra)
 
+<span class="c"><span lang="zh"># Windows（PowerShell）</span><span lang="en"># On Windows (PowerShell)</span></span>
+$id = (Get-Process Cadabra).Id
+Get-NetTCPConnection -OwningProcess $id
+
 <span class="c"><span lang="zh"># 什么都不输出，就是没有连接</span><span lang="en"># No output means no connections</span></span></pre>
     </div>
   </div>
@@ -323,7 +336,7 @@ lsof -i -a -p $(pgrep -x Cadabra)
 
 <section class="alt themes">
   <div class="wrap">
-    <h2><span lang="zh">换个心情</span><span lang="en">Make it yours</span></h2>
+    <h2><span lang="zh">换个心情</span><span lang="en">Make it yours</span><span class="only">Mac</span></h2>
     <p class="sub"><span lang="zh">设置 › 通用 › 主题，选了马上生效，菜单、录音提示条和设置窗口一起换。</span><span lang="en">Settings › General › Theme changes the menu, the recording bar and the windows at once.</span></p>
     <div class="chips" id="theme-chips">
       <button type="button" class="chip on" data-theme="cadabra" aria-pressed="true">Cadabra</button><button type="button" class="chip" data-theme="starlight" aria-pressed="false"><span lang="zh">星夜</span><span lang="en">Starlight</span></button><button type="button" class="chip" data-theme="paper" aria-pressed="false"><span lang="zh">纸墨</span><span lang="en">Paper and ink</span></button><button type="button" class="chip" data-theme="candy" aria-pressed="false"><span lang="zh">糖果</span><span lang="en">Candy</span></button><button type="button" class="chip" data-theme="dracula" aria-pressed="false">Dracula</button><button type="button" class="chip" data-theme="nord" aria-pressed="false">Nord</button><button type="button" class="chip" data-theme="onedark" aria-pressed="false">One Dark</button><button type="button" class="chip" data-theme="monokai" aria-pressed="false">Monokai</button><button type="button" class="chip" data-theme="solarized-light" aria-pressed="false">Solarized Light</button><button type="button" class="chip" data-theme="solarized-dark" aria-pressed="false">Solarized Dark</button><button type="button" class="chip" data-theme="github-light" aria-pressed="false">GitHub Light</button><button type="button" class="chip" data-theme="gruvbox" aria-pressed="false">Gruvbox</button>
@@ -338,7 +351,9 @@ lsof -i -a -p $(pgrep -x Cadabra)
 <section id="install">
   <div class="wrap">
     <h2><span lang="zh">一分钟装好</span><span lang="en">Set up in a minute</span></h2>
-    <p class="sub"><span lang="zh">需要 macOS 15 或更新、Apple 芯片的 Mac。</span><span lang="en">Needs macOS 15 or later on an Apple silicon Mac.</span> <span lang="zh">Windows 预览版：在 Releases 里下载 <code>Cadabra-x.y.z-windows-x64.zip</code>，解压后运行 <code>Cadabra.exe</code>。</span><span lang="en">Windows preview: get <code>Cadabra-x.y.z-windows-x64.zip</code> from Releases, unzip it and run <code>Cadabra.exe</code>.</span></p>
+    <p class="sub"><span lang="zh">Mac 和 Windows 都有，免费，不用注册。</span><span lang="en">For Mac and Windows, free, no account.</span></p>
+    <h3 class="platform"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.61 2.79-.41 6.91 1.15 9.17.77 1.1 1.68 2.34 2.87 2.3 1.16-.05 1.59-.74 2.99-.74 1.39 0 1.79.74 3 .72 1.24-.02 2.03-1.12 2.78-2.23.88-1.28 1.24-2.52 1.26-2.59-.03-.01-2.42-.93-2.45-3.69ZM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28Z"/></svg><span>Mac</span></h3>
+    <p class="sub" style="margin-top:-14px"><span lang="zh">需要 macOS 15 或更新、Apple 芯片的 Mac。</span><span lang="en">Needs macOS 15 or later on an Apple silicon Mac.</span></p>
     <div class="steps">
       <div class="step">
         <h3><span lang="zh">下载</span><span lang="en">Download</span></h3>
@@ -357,6 +372,22 @@ lsof -i -a -p $(pgrep -x Cadabra)
         <p><span lang="zh">松开就输入。或者轻按一下开始，说完再按一下结束。快捷键可以换。</span><span lang="en">Let go to type it. Or tap once to start and again to finish. The key can be changed.</span></p>
       </div>
     </div>
+    <h3 class="platform"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.1H3zM11.4 3.9 21 2.5v8.6h-9.6zM3 12.1h7.4v7.1L3 18.1zM11.4 12.1H21v8.6l-9.6-1.4z"/></svg><span lang="zh">Windows（预览版）</span><span lang="en">Windows (preview)</span></h3>
+    <p class="sub" style="margin-top:-14px"><span lang="zh">需要 64 位的 Windows 10 或 11。.NET 和语音模型都已经打包在里面。</span><span lang="en">Needs 64-bit Windows 10 or 11. .NET and the speech model are included.</span></p>
+    <div class="steps">
+      <div class="step">
+        <h3><span lang="zh">下载解压</span><span lang="en">Download and unzip</span></h3>
+        <p><span lang="zh">从 <a href="https://github.com/phg1024/Cadabra/releases/latest">Releases</a> 下载 <code>Cadabra-x.y.z-windows-x64.zip</code>（约 270 MB），解压到任意文件夹。不用安装。</span><span lang="en">Get <code>Cadabra-x.y.z-windows-x64.zip</code> (about 270 MB) from <a href="https://github.com/phg1024/Cadabra/releases/latest">Releases</a> and unzip it anywhere. Nothing to install.</span></p>
+      </div>
+      <div class="step">
+        <h3><span lang="zh">第一次打开</span><span lang="en">First launch</span></h3>
+        <p><span lang="zh">运行 <code>Cadabra.exe</code>。Windows 如果提示“已保护你的电脑”，点「更多信息」，再点「仍要运行」。只需要一次。</span><span lang="en">Run <code>Cadabra.exe</code>. If Windows says it protected your PC, click More info, then Run anyway. Only once.</span></p>
+      </div>
+      <div class="step">
+        <h3><span lang="zh">按住右 Alt，说话</span><span lang="en">Hold right Alt, talk</span></h3>
+        <p><span lang="zh">松开就输入，或者轻按一下开始、再按一下结束，Esc 取消。点任务栏右下角的图标打开设置，可以换键、开机启动、下载纠错模型。</span><span lang="en">Let go to type it, or tap to start and again to finish; Esc cancels. Click the icon in the notification area for Settings: the key, start with Windows, the correction model.</span></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -367,6 +398,14 @@ lsof -i -a -p $(pgrep -x Cadabra)
       <details>
         <summary><span lang="zh">要钱吗？</span><span lang="en">Does it cost anything?</span></summary>
         <p><span lang="zh">不要。Cadabra 免费开源。觉得好用的话，欢迎在 GitHub 上赞助或请我喝杯咖啡。</span><span lang="en">No. Cadabra is free and open source. If it helps you, sponsoring on GitHub or a coffee is always appreciated.</span></p>
+      </details>
+      <details>
+        <summary><span lang="zh">Windows 版和 Mac 版一样吗？</span><span lang="en">Is the Windows version the same as the Mac one?</span></summary>
+        <p><span lang="zh">听写本身一样：同样的语音模型、同样偏向你的词（测试录音上识别结果和 Mac 版逐字相同）、同样可选的纠错模型和从修改中学习，<code>learned.json</code> 也通用，可以从 Mac 复制过去。还没有的：说话时的实时预览、用说话改文字、Agent 键和插件、检查更新、配色主题。它还是预览版，遇到问题欢迎<a href="https://github.com/phg1024/Cadabra/issues">反馈</a>。</span><span lang="en">Dictation is the same: the same speech model, the same leaning toward your words (it gives the Mac's exact transcripts on the test recordings), the same optional correction and learning from your fixes, and <code>learned.json</code> can be copied over from a Mac. Not there yet: the live preview while talking, rewrite by voice, the agent key and plugins, Check for Updates and color themes. It's a preview; please <a href="https://github.com/phg1024/Cadabra/issues">report</a> what goes wrong.</span></p>
+      </details>
+      <details>
+        <summary><span lang="zh">Windows 版需要什么配置？</span><span lang="en">What does the Windows version need?</span></summary>
+        <p><span lang="zh">64 位的 Windows 10 或 11。语音识别在 CPU 上运行，不需要显卡。可选的纠错模型有支持 Vulkan 的显卡（NVIDIA、AMD 或 Intel 的近几年型号）时用显卡，没有就用 CPU，会慢很多；内存的需求和 Mac 上差不多（4B 版建议 16 GB 以上）。</span><span lang="en">64-bit Windows 10 or 11. Speech recognition runs on the CPU, no graphics card needed. The optional correction model uses a Vulkan-capable GPU (recent NVIDIA, AMD or Intel) when there is one, and the CPU otherwise, which is much slower; memory needs are about the same as on the Mac (16 GB or more for the 4B model).</span></p>
       </details>
       <details>
         <summary><span lang="zh">Intel 芯片的 Mac 能用吗？</span><span lang="en">Does it run on Intel Macs?</span></summary>
@@ -395,10 +434,16 @@ lsof -i -a -p $(pgrep -x Cadabra)
 <section class="final">
   <div class="wrap">
     <h2><span lang="zh">按住一个键，开始说吧。</span><span lang="en">Hold a key and start talking.</span></h2>
-    <a class="btn primary" href="https://github.com/phg1024/Cadabra/releases/latest">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
-      <span lang="zh">下载 Cadabra</span><span lang="en">Download Cadabra</span>
-    </a>
+    <div class="cta">
+      <a class="btn primary" data-asset="mac" href="https://github.com/phg1024/Cadabra/releases/latest">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.61 2.79-.41 6.91 1.15 9.17.77 1.1 1.68 2.34 2.87 2.3 1.16-.05 1.59-.74 2.99-.74 1.39 0 1.79.74 3 .72 1.24-.02 2.03-1.12 2.78-2.23.88-1.28 1.24-2.52 1.26-2.59-.03-.01-2.42-.93-2.45-3.69ZM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28Z"/></svg>
+        <span lang="zh">下载 Mac 版</span><span lang="en">Download for Mac</span>
+      </a>
+      <a class="btn primary" data-asset="windows" href="https://github.com/phg1024/Cadabra/releases/latest">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.1H3zM11.4 3.9 21 2.5v8.6h-9.6zM3 12.1h7.4v7.1L3 18.1zM11.4 12.1H21v8.6l-9.6-1.4z"/></svg>
+        <span lang="zh">下载 Windows 版</span><span lang="en">Download for Windows</span>
+      </a>
+    </div>
   </div>
 </section>
 
@@ -450,10 +495,18 @@ lsof -i -a -p $(pgrep -x Cadabra)
     c.addEventListener("click", function () { show(c.dataset.theme); });
   });
 
-  // The latest version number, if GitHub answers; the page works without it.
+  // The latest version number and direct download links, if GitHub answers; without it the buttons open the release page.
   fetch("https://api.github.com/repos/phg1024/Cadabra/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (d) { if (d && d.tag_name) document.getElementById("version").textContent = d.tag_name.replace(/^v/, "") + " · "; })
+    .then(function (d) {
+      if (!d || !d.tag_name) return;
+      document.getElementById("version").textContent = d.tag_name.replace(/^v/, "") + " · ";
+      (d.assets || []).forEach(function (a) {
+        var kind = /-windows-x64\.zip$/.test(a.name) ? "windows" : /\.dmg$/.test(a.name) ? "mac" : null;
+        if (!kind) return;
+        document.querySelectorAll('a[data-asset="' + kind + '"]').forEach(function (b) { b.href = a.browser_download_url; });
+      });
+    })
     .catch(function () {});
 })();
 </script>
