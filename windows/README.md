@@ -15,9 +15,13 @@ Windows machines (see below), but it hasn't been used much on real Windows PCs y
    Needs 64-bit Windows 10 or 11.
 2. Windows may warn that the app is from an unknown publisher (it isn't signed): **More info › Run anyway**.
 3. Cadabra sits in the tray (the notification area). Hold **right Alt**, talk, release. Or tap right Alt
-   to start and tap it again when you're done. **Esc** cancels.
-4. Click the tray icon for Settings: the key (right Alt, right Ctrl, left Alt or left Ctrl), how it
-   triggers, the language, the microphone, your words, and correction.
+   to start and tap it again when you're done. **Esc** cancels. The words show up in the field while you
+   talk and are replaced by the final text when you stop (Settings can show them in the bar instead).
+4. **Rewrite by voice** (needs the correction model): select some text, hold **right Ctrl** and say what to
+   do ("translate to English", "make it more formal", "three bullet points"); when you let go, the
+   selection is replaced. With nothing selected, it writes what you ask at the cursor.
+5. Click the tray icon for Settings: the keys (right Alt, right Ctrl, left Alt or left Ctrl), how they
+   trigger, where the words show while talking, the language, the microphone, your words, and correction.
 
 What it does the same way as on the Mac:
 
@@ -27,8 +31,9 @@ What it does the same way as on the Mac:
 - the optional correction model (the same two Qwen downloads), with the same checks on its answers
 - learning from your fixes right after a dictation, and from fixes made in History; `learned.json` has the
   same format, so the Mac's file can be copied to `%APPDATA%\Cadabra`
+- the live preview while talking (typed into the field, or shown in the bar) and the rewrite key
 
-Not there yet: the live preview while talking, the rewrite key, agent plugins, updates.
+Not there yet: agent plugins, Check for Updates, color themes, choosing the key by pressing it.
 
 Files: settings, history and learned fixes in `%APPDATA%\Cadabra`; downloaded models and the log in
 `%LOCALAPPDATA%\Cadabra`.
