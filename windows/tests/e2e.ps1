@@ -180,6 +180,7 @@ try {
     Shot '9-end'
     if ($cadabra -and -not $cadabra.HasExited) { Stop-Process -Id $cadabra.Id -Force }
     if ($targetProcess -and -not $targetProcess.HasExited) { Stop-Process -Id $targetProcess.Id -Force }
+    if (Test-Path "$box.front.log") { Write-Host '--- test window took the focus back ---'; Write-Host ([System.IO.File]::ReadAllText("$box.front.log")) }
     Write-Host '--- cadabra.log ---'
     Write-Host (LogText)
 }

@@ -91,7 +91,11 @@ internal sealed class LiveTyper
     /// <summary>CADABRA_DEBUG_LIVE: each step goes to the log with what the field held before it (for tests only: it logs the text).</summary>
     static readonly bool Debug = Environment.GetEnvironmentVariable("CADABRA_DEBUG_LIVE") != null;
 
-    static string FieldText() => Uia.Focused() is { } f && Uia.Read(f) is { } r ? r.Text : "?";
+    static string FieldText()
+    {
+        if (Uia.Focused() is not { } f) return $"? (no focused element; window {Native.GetForegroundWindow()})";
+        return Uia.Read(f) is { } r ? r.Text : $"? (focused: {f.Element.Current.ControlType.ProgrammaticName} '{f.Element.Current.Name}', window {Native.GetForegroundWindow()})";
+    }
 
     /// <summary>How many characters two texts share at the start: what needn't be retyped.</summary>
     public static int Shared(IReadOnlyList<string> a, IReadOnlyList<string> b)

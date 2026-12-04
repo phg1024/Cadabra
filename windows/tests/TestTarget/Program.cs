@@ -20,7 +20,15 @@ form.Shown += (_, _) =>
 };
 // The test may start other windows; take the focus back until the first text arrives.
 var keep = new System.Windows.Forms.Timer { Interval = 500 };
-keep.Tick += (_, _) => { if (GetForegroundWindow() != form.Handle) { Front(form); box.Focus(); box.SelectionStart = box.TextLength; } };
+keep.Tick += (_, _) =>
+{
+    var front = GetForegroundWindow();
+    if (front == form.Handle) return;
+    var title = new System.Text.StringBuilder(256);
+    GetWindowText(front, title, 256);
+    File.AppendAllText(output + ".front.log", $"{DateTime.Now:HH:mm:ss.fff} took the focus back from '{title}'\n");
+    Front(form); box.Focus(); box.SelectionStart = box.TextLength;
+};
 keep.Start();
 Application.Run(form);
 
@@ -34,5 +42,6 @@ static void Front(Form form)
 }
 
 [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int count);
 [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, nuint extra);
