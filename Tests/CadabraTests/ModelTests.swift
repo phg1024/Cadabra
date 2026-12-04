@@ -63,15 +63,18 @@ struct CorrectionModelTests {
     }()
 
     /// Like the app: the learned fixes as hints, their results as vocabulary and as words to keep.
-    func correct(_ text: String, fixes: [(String, String)]) async throws -> String {
+    func correct(_ text: String, fixes: [(String, String, Int)]) async throws -> String {
         let corrector = try #require(Self.corrector, "no correction model downloaded")
         let learned = LearnedFixes(url: nil)
-        for (heard, meant) in fixes { learned.learn(typed: "说\(heard)了", edited: "说\(meant)了") }
+        for (heard, meant, times) in fixes {
+            for _ in 0..<times { learned.learn(typed: "说\(heard)了", edited: "说\(meant)了") }
+        }
         return try await corrector.correct(text, vocabulary: learned.terms.joined(separator: ", "),
                                            learned: learned.hints(for: text), keep: learned.keep(vocabulary: ""))
     }
 
-    static let fixes = [("不许", "push"), ("and", "ender"), ("有铺", "有push"), ("肯贝", "commit"), ("对应", "dwin")]
+    /// 对应 → dwin is made twice, so it's a rule: a fix made once is only a lead, and 对应 is an ordinary word.
+    static let fixes = [("不许", "push", 1), ("and", "ender", 1), ("有铺", "有push", 1), ("肯贝", "commit", 1), ("对应", "dwin", 2)]
 
     @Test(arguments: [
         // Heard right; given the other terms the model used to swap it for push.
