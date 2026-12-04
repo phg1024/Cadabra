@@ -90,6 +90,30 @@ internal static class TextInjector
         Native.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
     }
 
+    /// <summary>
+    /// Types <paramref name="text"/> as Unicode characters, in the same input stream as the backspaces before
+    /// it: unlike a paste, it doesn't depend on when the app gets round to reading the clipboard. Line breaks
+    /// are Enter.
+    /// </summary>
+    internal static void TypeText(string text)
+    {
+        if (text.Length == 0) return;
+        ReleaseModifiers();
+        var inputs = new List<Native.INPUT>(text.Length * 2);
+        foreach (var c in text.Replace("\r\n", "\n"))
+        {
+            if (c == '\n')
+            {
+                inputs.Add(Native.Key(0x0D, false, HotkeyMonitor.Marker));
+                inputs.Add(Native.Key(0x0D, true, HotkeyMonitor.Marker));
+                continue;
+            }
+            inputs.Add(Native.Unit(c, false, HotkeyMonitor.Marker));
+            inputs.Add(Native.Unit(c, true, HotkeyMonitor.Marker));
+        }
+        Native.SendInput((uint)inputs.Count, [.. inputs], System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
+    }
+
     /// <summary>Backspace <paramref name="count"/> times (with no modifier down: Ctrl+Backspace takes a word, Alt+Backspace undoes).</summary>
     internal static void SendBackspaces(int count)
     {
@@ -154,8 +178,8 @@ internal static class ClipboardSwap
     }
 
     /// <summary>
-    /// Text that is on the clipboard only for a paste: kept out of clipboard history (Win+V), the cloud
-    /// clipboard and clipboard managers, so live typing doesn't fill them with drafts.
+    /// Text that is on the clipboard only for a paste (the user's clipboard comes back after it): kept out of
+    /// clipboard history (Win+V), the cloud clipboard and clipboard managers, so dictations don't pile up there.
     /// </summary>
     static DataObject Transient(string text)
     {

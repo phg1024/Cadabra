@@ -91,6 +91,13 @@ internal static unsafe partial class Native
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vk);
 
+    /// <summary>A UTF-16 code unit typed as such (VK_PACKET): no key, no keyboard layout.</summary>
+    public static INPUT Unit(char c, bool up, nuint marker) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new INPUTUNION { ki = new KEYBDINPUT { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0), dwExtraInfo = marker } },
+    };
+
     public static INPUT Key(ushort vk, bool up, nuint marker, bool extended = false) => new()
     {
         type = INPUT_KEYBOARD,

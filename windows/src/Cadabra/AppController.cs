@@ -489,7 +489,7 @@ internal sealed class AppController : IDisposable
         bool pasted = false, leftBehind = false, overLive = false;
         if (live && typer.Typed.Length > 0)
         {
-            if (typer.Finish(text, Prefs.RestoreClipboard)) pasted = overLive = true;
+            if (typer.Finish(text)) pasted = overLive = true;
             else
             {
                 // Part of it is already in a field that can't be reached now: pasting all of it on top would

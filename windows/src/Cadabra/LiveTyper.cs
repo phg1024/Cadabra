@@ -2,8 +2,10 @@ namespace Cadabra.App;
 
 /// <summary>
 /// Types the words recognized so far into the field while the user talks, and turns them into the final
-/// text at the end. Only what changed is retyped: backspaces over the part that differs, then a paste of
-/// the rest. Stops for good (the bar shows the words instead) once focus leaves the field.
+/// text at the end. Only what changed is retyped: backspaces over the part that differs, then the rest,
+/// typed as Unicode characters. Not pasted: a paste reads the clipboard whenever the app gets to it, and a
+/// late one put a draft's word back into the final text. Stops for good (the bar shows the words instead)
+/// once focus leaves the field.
 /// </summary>
 internal sealed class LiveTyper
 {
@@ -31,7 +33,7 @@ internal sealed class LiveTyper
             stopped = true;
             return false;
         }
-        Replace(text, TimeSpan.FromSeconds(5));
+        Replace(text);
         return true;
     }
 
@@ -49,13 +51,13 @@ internal sealed class LiveTyper
         return Typed.Length == 0 || read.Text.Contains(Typed, StringComparison.Ordinal);
     }
 
-    /// <summary>Turns what was typed into <paramref name="text"/>, if the field still has focus. The clipboard comes back as after a paste.</summary>
-    public bool Finish(string text, bool restoreClipboard)
+    /// <summary>Turns what was typed into <paramref name="text"/>, if the field still has focus.</summary>
+    public bool Finish(string text)
     {
         try
         {
             if (stopped || !StillInField()) return false;
-            Replace(text, restoreClipboard ? TimeSpan.FromSeconds(3) : null);
+            Replace(text);
             return true;
         }
         finally { End(); }
@@ -64,7 +66,7 @@ internal sealed class LiveTyper
     /// <summary>Takes out what was typed (a cancelled or empty dictation), if the field still has focus.</summary>
     public void Clear()
     {
-        if (!stopped && Typed.Length > 0 && StillInField()) Replace("", TimeSpan.FromSeconds(3));
+        if (!stopped && Typed.Length > 0 && StillInField()) Replace("");
         End();
     }
 
@@ -75,18 +77,13 @@ internal sealed class LiveTyper
         stopped = true;
     }
 
-    void Replace(string text, TimeSpan? restoreAfter)
+    void Replace(string text)
     {
         var before = Cadabra.Text.Chars(Typed);
         var after = Cadabra.Text.Chars(text);
         int common = Shared(before, after);
         TextInjector.SendBackspaces(before.Count - common);
-        var rest = string.Concat(after.Skip(common));
-        if (rest.Length > 0)
-        {
-            ClipboardSwap.Put(rest, restoreAfter);
-            TextInjector.SendCtrlV();
-        }
+        TextInjector.TypeText(string.Concat(after.Skip(common)));
         Typed = text;
     }
 
