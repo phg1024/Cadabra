@@ -82,10 +82,16 @@ internal sealed class LiveTyper
         var before = Cadabra.Text.Chars(Typed);
         var after = Cadabra.Text.Chars(text);
         int common = Shared(before, after);
+        if (Debug) Cadabra.Log.Write($"live: field '{FieldText()}' typed '{Typed}' -> '{text}': {before.Count - common} back, '{string.Concat(after.Skip(common))}'");
         TextInjector.SendBackspaces(before.Count - common);
         TextInjector.TypeText(string.Concat(after.Skip(common)));
         Typed = text;
     }
+
+    /// <summary>CADABRA_DEBUG_LIVE: each step goes to the log with what the field held before it (for tests only: it logs the text).</summary>
+    static readonly bool Debug = Environment.GetEnvironmentVariable("CADABRA_DEBUG_LIVE") != null;
+
+    static string FieldText() => Uia.Focused() is { } f && Uia.Read(f) is { } r ? r.Text : "?";
 
     /// <summary>How many characters two texts share at the start: what needn't be retyped.</summary>
     public static int Shared(IReadOnlyList<string> a, IReadOnlyList<string> b)

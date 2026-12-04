@@ -113,7 +113,7 @@ static async Task<int> Correct(string[] arguments)
             if (e is not InvalidDataException and not TimeoutException) status = 1;
         }
     }
-    Corrector.Shared.Dispose();
+    // Not freed: the process ends here, and llama.cpp's teardown on the way out sometimes failed the exit code.
     return status;
 }
 

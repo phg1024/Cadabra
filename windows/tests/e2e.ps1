@@ -69,6 +69,7 @@ $env:CADABRA_DATA_DIR = $data
 $env:CADABRA_LOG = $log
 $env:CADABRA_MODEL_DIR = $ModelDir
 $env:CADABRA_TEST_AUDIO = Join-Path $audioRoot 'audio/github.wav'
+$env:CADABRA_DEBUG_LIVE = '1'   # the live text's steps go to the log
 
 $failures = @()
 $cadabra = Start-Process -FilePath $App -PassThru
