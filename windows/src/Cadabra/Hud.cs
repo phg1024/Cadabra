@@ -53,9 +53,8 @@ internal sealed class Hud : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        // Windows 11 rounds the corners itself; elsewhere the region below does.
-        int round = 2;
-        if (DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int)) != 0) ApplyRegion();
+        // Windows doesn't round a tool window like this one, so the region does.
+        ApplyRegion();
         int dark = 1;
         DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
     }
@@ -125,7 +124,7 @@ internal sealed class Hud : Form
                 : 340;
             Size = new Size(width, 52);
         }
-        if (Environment.OSVersion.Version.Build < 22000) ApplyRegion();
+        ApplyRegion();
         Place();
         tick.Start();
         if (!Visible) Show();
