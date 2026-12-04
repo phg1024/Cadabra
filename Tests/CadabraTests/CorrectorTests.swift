@@ -92,9 +92,19 @@ struct CorrectorTests {
 
     @Test func onlyABigModelIsPutToRest() {
         let gb: UInt64 = 1 << 30
-        #expect(!Corrector.rests(modelBytes: 21 * gb, memory: 128 * gb))   // the 35B model on a 128 GB Mac stays
-        #expect(Corrector.rests(modelBytes: 21 * gb, memory: 32 * gb))     // on a 32 GB one it rests
+        #expect(!Corrector.rests(modelBytes: 36 * gb, memory: 128 * gb))   // Qwen4 on a 128 GB Mac stays
+        #expect(Corrector.rests(modelBytes: 36 * gb, memory: 64 * gb))     // on a 64 GB one it rests
+        #expect(Corrector.rests(modelBytes: 21 * gb, memory: 48 * gb))     // and so does Qwen3.6 on 48 GB
         #expect(!Corrector.rests(modelBytes: 3 * gb, memory: 16 * gb))     // the 4B model stays even on 16 GB
+    }
+
+    @Test func theBiggestModelThatFitsIsRecommended() {
+        let gb: UInt64 = 1 << 30
+        #expect(CorrectionModel.recommended(memory: 128 * gb) == .qwen4A3B)
+        #expect(CorrectionModel.recommended(memory: 64 * gb) == .qwen4A3B)
+        #expect(CorrectionModel.recommended(memory: 48 * gb) == .qwen36bA3B)
+        #expect(CorrectionModel.recommended(memory: 32 * gb) == .qwen4B)
+        #expect(CorrectionModel.qwen4A3B.bytes == 36_239_364_384 && CorrectionModel.qwen4A3B.fileName.hasSuffix("-00001-of-00002.gguf"))
     }
 
     @Test func theOldBigModelChoiceMovesToTheNewOne() {
