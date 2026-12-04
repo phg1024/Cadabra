@@ -101,6 +101,6 @@ Cadabra 以 [MIT 许可证](LICENSE) 发布。
 
 - 语音模型：**SenseVoice-Small**，来自 FunAudioLLM（阿里巴巴通义实验室），遵循 [FunASR 模型开源协议 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)；ONNX 版本由 sherpa-onnx 项目转换。
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Apache-2.0）和 [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT）。
-- 可选的纠错用 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）；[Qwen3.5](https://huggingface.co/Qwen) 模型（Apache-2.0）只在你要求时才下载。
+- 可选的纠错用 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）；[Qwen4、Qwen3.6 或 Qwen3.5](https://huggingface.co/Qwen) 模型（Apache-2.0）只在你要求时才下载。
 
 完整许可证文本在 [ThirdParty/](ThirdParty/) 目录和 App 包里。

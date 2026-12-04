@@ -19,7 +19,7 @@ Cadabra for Windows bundles the following third-party components.
 - https://github.com/ggml-org/llama.cpp, Windows release b12950 (Vulkan build), used for the optional correction
 - License: MIT (the release's LICENSE files are next to its libraries); the OpenMP runtime it ships (`libomp.dll`)
   is under the Apache License 2.0 with LLVM Exceptions
-- The correction model itself (Qwen3.6 or Qwen3.5, Apache License 2.0) is not bundled; it is downloaded on request from Hugging Face.
+- The correction model itself (Qwen4, Qwen3.6 or Qwen3.5, Apache License 2.0) is not bundled; it is downloaded on request from Hugging Face.
 
 ## Word list
 

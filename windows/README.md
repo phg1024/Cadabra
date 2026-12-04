@@ -28,7 +28,7 @@ What it does the same way as on the Mac:
 - the same speech model and decoding, with your words favoured (checked: it gives the Mac version's exact
   transcripts on the test recordings in `tests/golden.json`)
 - reading the text around the cursor for names and terms (UI Automation; password fields are skipped)
-- the optional correction model (the same two Qwen downloads), with the same checks on its answers
+- the optional correction model (the same Qwen downloads: Qwen4 for 64 GB of memory or more, Qwen3.6 for 48 GB, a 4B model below), with the same checks on its answers; when it doesn't fit on the GPU, the experts stay in system memory
 - learning from your fixes right after a dictation, and from fixes made in History; `learned.json` has the
   same format, so the Mac's file can be copied to `%APPDATA%\Cadabra`
 - the live preview while talking (typed into the field, or shown in the bar) and the rewrite key
