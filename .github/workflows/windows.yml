@@ -68,6 +68,19 @@ jobs:
       - name: End to end on the desktop
         run: ./windows/tests/e2e.ps1 -App "$PWD/out/app/Cadabra.exe" -Target "$PWD/out/target/TestTarget.exe" -ModelDir "$PWD/out/app/model" -Golden windows/tests/golden.json -LlmModel "$PWD/windows/deps/test-model.gguf" -OutDir e2e-out
 
+      - name: Pictures of the windows and the recording bar
+        if: always()
+        run: |
+          $p = Start-Process -FilePath "$PWD/out/app/Cadabra.exe" -ArgumentList '--snapshot', "$PWD/ui-out" -PassThru -Wait
+          Write-Host "exit $($p.ExitCode): $((Get-ChildItem ui-out -Filter *.png -ErrorAction SilentlyContinue).Count) pictures"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui
+          path: ui-out/*.png
+          retention-days: 14
+
       - name: Screenshots and log
         if: always()
         uses: actions/upload-artifact@v4

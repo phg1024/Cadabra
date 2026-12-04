@@ -540,7 +540,7 @@ internal sealed class AppController : IDisposable
                 hud.Flash(S.T("密码框里不粘贴：已复制", "Not pasted into a password field. Copied"));
                 break;
             default:
-                hud.Flash(pasted ? text : S.T($"已复制：{text}", $"Copied: {text}"), 1.4);
+                hud.Done(pasted);
                 break;
         }
     }

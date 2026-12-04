@@ -17,6 +17,14 @@ internal static class Program
         }
         ApplicationConfiguration.Initialize();
         Application.SetColorMode(SystemColorMode.System);
+        if (args.Length == 2 && args[0] == "--snapshot")
+        {
+            // Pictures of every window and of the recording bar, for checking the look (the tests run it).
+            Ui.Start();
+            Snapshots.Take(args[1]);
+            return 0;
+        }
+        Ui.Start();
         Cadabra.Log.Write($"Cadabra {typeof(Program).Assembly.GetName().Version} starting");
         var prefs = Preferences.Load();
         Preferences.Current = prefs;
@@ -47,21 +55,25 @@ internal static class Startup
     }
 }
 
-/// <summary>The tray icon and its menu; the application's context.</summary>
+/// <summary>The tray icon, its panel and menu; the application's context.</summary>
 internal sealed class Tray : ApplicationContext
 {
+    public static Tray? Current { get; private set; }
+
     readonly NotifyIcon icon;
     readonly AppController app;
     readonly ToolStripMenuItem status, toggle, history, settings, quit;
     readonly Icon normal, recording;
     readonly EventWaitHandle showSettings = new(false, EventResetMode.AutoReset, @"Local\Cadabra.ShowSettings");
-    SettingsForm? settingsForm;
-    HistoryForm? historyForm;
+    SettingsWindow? settingsWindow;
+    HistoryWindow? historyWindow;
+    TrayPanel? panel;
     // A hidden window that owns the UI thread's synchronization context before anything else needs it.
     readonly Control marshal = new();
 
     public Tray(Preferences prefs)
     {
+        Current = this;
         marshal.CreateControl();
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         using (var stream = typeof(Tray).Assembly.GetManifestResourceStream("Cadabra.ico")!) normal = new Icon(stream, SystemInformation.SmallIconSize);
@@ -75,7 +87,7 @@ internal sealed class Tray : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), toggle, history, settings, new ToolStripSeparator(), quit });
         icon = new NotifyIcon { Icon = normal, ContextMenuStrip = menu, Visible = true, Text = "Cadabra" };
-        icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
+        icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
         app.Changed += Refresh;
         Refresh();
         app.Launch();
@@ -115,27 +127,47 @@ internal sealed class Tray : ApplicationContext
         icon.Icon = app.IsRecording ? recording : normal;
         var tip = $"Cadabra — {app.StatusLine}";
         icon.Text = tip.Length > 63 ? tip[..63] : tip;
-        settingsForm?.UpdateFrom(app);
+        settingsWindow?.UpdateFrom(app);
+        if (panel is { IsVisible: true }) panel.UpdateFrom();
     }
 
-    void ShowSettings()
+    void ShowPanel()
     {
-        if (settingsForm is { IsDisposed: false }) { settingsForm.Activate(); return; }
-        settingsForm = new SettingsForm(app);
-        settingsForm.Show();
-        settingsForm.Activate();
+        panel ??= new TrayPanel(app);
+        if (panel.IsVisible) { panel.Hide(); return; }
+        panel.ShowNearTray();
     }
 
-    void ShowHistory()
+    public void ShowSettings()
     {
-        if (historyForm is { IsDisposed: false }) { historyForm.Activate(); return; }
-        historyForm = new HistoryForm(app);
-        historyForm.Show();
-        historyForm.Activate();
+        if (settingsWindow == null)
+        {
+            settingsWindow = new SettingsWindow(app);
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+        }
+        settingsWindow.Show();
+        if (settingsWindow.WindowState == System.Windows.WindowState.Minimized) settingsWindow.WindowState = System.Windows.WindowState.Normal;
+        settingsWindow.Activate();
     }
+
+    public void ShowHistory()
+    {
+        if (historyWindow == null)
+        {
+            historyWindow = new HistoryWindow(app);
+            historyWindow.Closed += (_, _) => historyWindow = null;
+        }
+        historyWindow.Show();
+        historyWindow.Activate();
+    }
+
+    public void Quit() => ExitThread();
 
     protected override void ExitThreadCore()
     {
+        settingsWindow?.Close();
+        historyWindow?.Close();
+        panel?.Close();
         icon.Visible = false;
         app.Dispose();
         base.ExitThreadCore();
