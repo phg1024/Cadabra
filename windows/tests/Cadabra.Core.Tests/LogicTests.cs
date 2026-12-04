@@ -307,6 +307,7 @@ public class CorrectorTests
         Assert.Contains("仅供参考", prompt);
         Assert.Contains("你看看⟨光标⟩吧", prompt);
         Assert.DoesNotContain("仅供参考", Corrector.SystemPrompt("", new Hints("a → b"), null));
+        Assert.DoesNotContain("改过", Corrector.SystemPrompt("", default, null));   // no hints at all
     }
 }
 

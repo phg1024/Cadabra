@@ -265,8 +265,8 @@ public sealed class Corrector : IDisposable
     {
         var system = Instructions;
         if (vocabulary.Length > 0) system += $"\n说话人常用的词：{vocabulary}";
-        if (learned.Sure.Length > 0) system += $"\n说话人以前亲手改过不止一次的地方（左边是识别错的，右边是本意），同样的错再出现就照着改：{learned.Sure}";
-        if (learned.Once.Length > 0)
+        if (!string.IsNullOrEmpty(learned.Sure)) system += $"\n说话人以前亲手改过不止一次的地方（左边是识别错的，右边是本意），同样的错再出现就照着改：{learned.Sure}";
+        if (!string.IsNullOrEmpty(learned.Once))
             system += $"\n说话人以前只改过一次的地方，往往只对当时那句话成立，仅供参考：只有这句话说的明显就是右边的意思时才改，拿不准就保持原样：{learned.Once}";
         if (around is { IsEmpty: false })
             system += $"\n这段话要插入到下面这段文字的 ⟨光标⟩ 处。它不是要纠错的内容，不要改它，也不要输出它；但如果识别结果里有词明显是这段文字里出现过的人名或术语被听成了别的字，就改成这段文字里的写法，中文听成了英文名或英文名听成了中文都照改：\n{around.Prompt}";
