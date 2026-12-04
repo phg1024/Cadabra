@@ -30,10 +30,10 @@ foreach ($wav in 'en', 'ja', 'ko', 'yue', 'zh') {
 }
 
 # llama.cpp's Windows release: llama.dll, ggml*.dll (Vulkan and every CPU variant; it picks the best at run time).
-$llamaBuild = 'b12950'
+$llamaBuild = 'b12977'   # = v1.1.1, the version the Mac builds; the first with Qwen4
 $zip = "$deps\llama-$llamaBuild-bin-win-vulkan-x64.zip"
 Fetch "https://github.com/ggml-org/llama.cpp/releases/download/$llamaBuild/llama-$llamaBuild-bin-win-vulkan-x64.zip" $zip `
-    'C6D577853042D07B42BC1541C6E314A8FCC7D0C1C5DEBAF8D8D91E6037DE3574'
+    '7EB25D19B6279242EADCD6BCA45A1FFB2660B7DE7FE074014AE6E2DC739C511F'
 if (-not (Test-Path "$deps\llama\BUILD") -or (Get-Content "$deps\llama\BUILD") -ne $llamaBuild) {
     if (Test-Path "$deps\llama") { Remove-Item -Recurse -Force "$deps\llama" }
     $unpacked = "$deps\llama-unpacked"

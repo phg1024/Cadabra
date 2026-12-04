@@ -16,11 +16,13 @@ internal static unsafe partial class Llama
 {
     const string Lib = "llama";
     const string Ggml = "ggml";
+    const string GgmlBase = "ggml-base";
 
     /// <summary>Room for llama_model_params, llama_context_params and llama_batch, whatever their size.</summary>
     public const int ParamsSize = 1024;
 
     // llama_model_params: devices (pointer), tensor_buft_overrides (pointer), n_gpu_layers (int32).
+    public const int ModelOverridesOffset = 8;
     public const int ModelGpuLayersOffset = 16;
     // llama_context_params: n_ctx (uint32), n_batch (uint32), ...
     public const int ContextNCtxOffset = 0;
@@ -31,6 +33,28 @@ internal static unsafe partial class Llama
 
     [LibraryImport(Ggml, StringMarshalling = StringMarshalling.Utf8)]
     public static partial void ggml_backend_load_all_from_path(string dirPath);
+
+    // Devices (after ggml_backend_load_all_from_path). Types: 0 CPU, 1 GPU, 2 integrated GPU, 3 accelerator.
+    [LibraryImport(Ggml)]
+    public static partial nuint ggml_backend_dev_count();
+
+    [LibraryImport(Ggml)]
+    public static partial IntPtr ggml_backend_dev_get(nuint index);
+
+    [LibraryImport(Ggml)]
+    public static partial IntPtr ggml_backend_dev_by_type(int type);
+
+    [LibraryImport(GgmlBase)]
+    public static partial int ggml_backend_dev_type(IntPtr device);
+
+    [LibraryImport(GgmlBase)]
+    public static partial IntPtr ggml_backend_dev_description(IntPtr device);
+
+    [LibraryImport(GgmlBase)]
+    public static partial void ggml_backend_dev_memory(IntPtr device, nuint* free, nuint* total);
+
+    [LibraryImport(GgmlBase)]
+    public static partial IntPtr ggml_backend_dev_buffer_type(IntPtr device);
 
     [LibraryImport(Lib)]
     public static partial void llama_backend_init();

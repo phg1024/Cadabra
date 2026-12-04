@@ -102,7 +102,7 @@ public sealed class Corrector : IDisposable
     CorrectionModel? wanted;
     CancellationTokenSource? download;
     static bool backendReady;
-    static Llama.LogCallback? quiet;   // kept alive while llama.cpp holds it
+    static Llama.LogCallback? logger;   // kept alive while llama.cpp holds it
 
     void Set(State state, string? error = null)
     {
@@ -452,38 +452,103 @@ public sealed class Corrector : IDisposable
         {
             if (!backendReady)
             {
-                quiet = (_, _, _) => { };
-                Llama.llama_log_set(Marshal.GetFunctionPointerForDelegate(quiet), IntPtr.Zero);
+                // llama.cpp's warnings and errors go to Cadabra's log (it says why a model didn't load); the rest is dropped.
+                logger = (level, text, _) =>
+                {
+                    if (level is not (3 or 4)) return;
+                    var line = Marshal.PtrToStringUTF8(text)?.TrimEnd();
+                    if (!string.IsNullOrEmpty(line)) Log.Write($"llama.cpp: {line}");
+                };
+                Llama.llama_log_set(Marshal.GetFunctionPointerForDelegate(logger), IntPtr.Zero);
                 Llama.ggml_backend_load_all_from_path(AppContext.BaseDirectory.TrimEnd('\\', '/'));
                 Llama.llama_backend_init();
                 backendReady = true;
             }
-            byte* modelParams = stackalloc byte[Llama.ParamsSize];
-            Llama.llama_model_default_params(modelParams);
-            *(int*)(modelParams + Llama.ModelGpuLayersOffset) = -1;   // everything on the GPU, if there is one
+            var info = GgufInfo.Read(path);
+            long gpuFree = GpuMemory(out var gpus);
+            Log.Write($"correction model: {info?.Architecture ?? "?"}, {info?.Blocks ?? 0} layers, {(info?.Bytes ?? 0) / 1e9:0.0} GB; " +
+                      (gpus.Length > 0 ? $"GPU {gpus}, {gpuFree / 1e9:0.0} GB free" : "no GPU"));
             var pathBytes = Encoding.UTF8.GetBytes(path + "\0");
-            fixed (byte* p = pathBytes) model = Llama.llama_model_load_from_file(p, modelParams);
-            if (model == IntPtr.Zero) return S.T("纠错模型加载失败", "Could not load the correction model");
-            byte* contextParams = stackalloc byte[Llama.ParamsSize];
-            Llama.llama_context_default_params(contextParams);
-            *(uint*)(contextParams + Llama.ContextNCtxOffset) = 4096;
-            *(uint*)(contextParams + Llama.ContextNBatchOffset) = 4096;
-            context = Llama.llama_init_from_model(model, contextParams);
-            if (context == IntPtr.Zero)
+            foreach (var plan in LoadPlan.For(info, gpuFree))
             {
-                Llama.llama_model_free(model);
-                model = IntPtr.Zero;
-                return S.T("纠错模型加载失败", "Could not load the correction model");
+                if (TryLoad(pathBytes, plan))
+                {
+                    Log.Write($"correction model loaded {plan}");
+                    sampler = Llama.llama_sampler_chain_init(0);
+                    Llama.llama_sampler_chain_add(sampler, Llama.llama_sampler_init_greedy());
+                    return null;
+                }
+                Log.Write($"correction model didn't load {plan}");
             }
-            sampler = Llama.llama_sampler_chain_init(0);
-            Llama.llama_sampler_chain_add(sampler, Llama.llama_sampler_init_greedy());
-            return null;
+            return S.T("纠错模型加载失败（原因见日志）", "Could not load the correction model (the log says why)");
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             Log.Write($"llama.cpp unavailable: {e.Message}");
             return S.T("找不到 llama.cpp 运行库", "llama.cpp is missing") + $" ({e.Message})";
         }
+    }
+
+    /// <summary>The model and its context <paramref name="plan"/>'s way; false (and nothing loaded) when either fails.</summary>
+    unsafe bool TryLoad(byte[] path, LoadPlan plan)
+    {
+        byte* modelParams = stackalloc byte[Llama.ParamsSize];
+        Llama.llama_model_default_params(modelParams);
+        *(int*)(modelParams + Llama.ModelGpuLayersOffset) = plan.GpuLayers;
+        IntPtr pattern = IntPtr.Zero, overrides = IntPtr.Zero;
+        try
+        {
+            if (plan.ExpertsOnCpu)
+            {
+                // { "_exps", CPU buffer type }, { NULL, NULL }: every expert tensor stays in system memory.
+                pattern = Llama.Utf8("_exps");
+                overrides = Marshal.AllocHGlobal(4 * IntPtr.Size);
+                var cpu = Llama.ggml_backend_dev_buffer_type(Llama.ggml_backend_dev_by_type(0));
+                Marshal.WriteIntPtr(overrides, 0, pattern);
+                Marshal.WriteIntPtr(overrides, IntPtr.Size, cpu);
+                Marshal.WriteIntPtr(overrides, 2 * IntPtr.Size, IntPtr.Zero);
+                Marshal.WriteIntPtr(overrides, 3 * IntPtr.Size, IntPtr.Zero);
+                *(IntPtr*)(modelParams + Llama.ModelOverridesOffset) = overrides;
+            }
+            fixed (byte* p = path) model = Llama.llama_model_load_from_file(p, modelParams);
+        }
+        finally
+        {
+            if (overrides != IntPtr.Zero) Marshal.FreeHGlobal(overrides);
+            if (pattern != IntPtr.Zero) Marshal.FreeHGlobal(pattern);
+        }
+        if (model == IntPtr.Zero) return false;
+        byte* contextParams = stackalloc byte[Llama.ParamsSize];
+        Llama.llama_context_default_params(contextParams);
+        *(uint*)(contextParams + Llama.ContextNCtxOffset) = 4096;
+        *(uint*)(contextParams + Llama.ContextNBatchOffset) = 4096;
+        context = Llama.llama_init_from_model(model, contextParams);
+        if (context != IntPtr.Zero) return true;
+        Llama.llama_model_free(model);
+        model = IntPtr.Zero;
+        return false;
+    }
+
+    /// <summary>
+    /// Free memory on the GPUs llama.cpp will use: the dedicated ones, or where there is none, the integrated
+    /// ones (which share system memory). <paramref name="names"/> describes them for the log.
+    /// </summary>
+    static unsafe long GpuMemory(out string names)
+    {
+        long dedicated = 0, integrated = 0;
+        var found = new List<string>();
+        for (nuint i = 0; i < Llama.ggml_backend_dev_count(); i++)
+        {
+            var device = Llama.ggml_backend_dev_get(i);
+            int type = Llama.ggml_backend_dev_type(device);
+            if (type is not (1 or 2)) continue;
+            nuint free = 0, total = 0;
+            Llama.ggml_backend_dev_memory(device, &free, &total);
+            if (type == 1) dedicated += (long)free; else integrated += (long)free;
+            found.Add($"{Marshal.PtrToStringUTF8(Llama.ggml_backend_dev_description(device))} ({(long)free / 1e9:0.0}/{(long)total / 1e9:0.0} GB)");
+        }
+        names = string.Join(", ", found);
+        return dedicated > 0 ? dedicated : integrated;
     }
 
     void Unload()

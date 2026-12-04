@@ -324,6 +324,59 @@ public class RewriteTests
     }
 }
 
+public class ModelFitTests
+{
+    static void Str(BinaryWriter w, string s) { var b = System.Text.Encoding.UTF8.GetBytes(s); w.Write((ulong)b.Length); w.Write(b); }
+
+    /// <summary>A GGUF header with a few keys of each kind the reader has to step over, and no tensors.</summary>
+    static string FakeModel(string dir, string name, int splits)
+    {
+        var path = Path.Combine(dir, name);
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write(0x46554747u); w.Write(3u); w.Write(0ul); w.Write(7ul);
+        Str(w, "general.architecture"); w.Write(8u); Str(w, "qwen35moe");
+        Str(w, "tokenizer.ggml.tokens"); w.Write(9u); w.Write(8u); w.Write(3ul); Str(w, "a"); Str(w, "b"); Str(w, "c");
+        Str(w, "tokenizer.ggml.scores"); w.Write(9u); w.Write(6u); w.Write(2ul); w.Write(1f); w.Write(2f);
+        Str(w, "qwen35moe.rope.freq_base"); w.Write(6u); w.Write(1e6f);
+        Str(w, "qwen35moe.block_count"); w.Write(4u); w.Write(40u);
+        Str(w, "qwen35moe.expert_count"); w.Write(4u); w.Write(256u);
+        Str(w, "split.count"); w.Write(2u); w.Write((ushort)splits);
+        w.Write(new byte[1000]);
+        return path;
+    }
+
+    [Fact]
+    public void ReadsTheHeaderAndCountsEverySplitFile()
+    {
+        var dir = Directory.CreateTempSubdirectory("gguf").FullName;
+        try
+        {
+            var first = FakeModel(dir, "m-00001-of-00002.gguf", 2);
+            File.WriteAllBytes(Path.Combine(dir, "m-00002-of-00002.gguf"), new byte[5000]);
+            var info = GgufInfo.Read(first)!;
+            Assert.Equal("qwen35moe", info.Architecture);
+            Assert.Equal(40, info.Blocks);
+            Assert.True(info.IsMixtureOfExperts);
+            Assert.Equal(new FileInfo(first).Length + 5000, info.Bytes);
+            Assert.Null(GgufInfo.Read(Path.Combine(dir, "m-00002-of-00002.gguf")));   // not a header
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void PlansFitTheModelToTheGpu()
+    {
+        const long GB = 1L << 30;
+        var moe = new GgufInfo("qwen35moe", 40, 256, 22 * GB);
+        var dense = new GgufInfo("qwen35", 32, 0, 3 * GB);
+        Assert.Equal([new LoadPlan(0, false)], LoadPlan.For(moe, 0));                       // no GPU
+        Assert.Equal([new LoadPlan(-1, false), new LoadPlan(31, false), new LoadPlan(0, false)], LoadPlan.For(dense, 16 * GB));
+        Assert.Equal([new LoadPlan(-1, true), new LoadPlan(26, false), new LoadPlan(0, false)], LoadPlan.For(moe, 16 * GB));
+        Assert.Equal([new LoadPlan(-1, false), new LoadPlan(-1, true), new LoadPlan(39, false), new LoadPlan(0, false)], LoadPlan.For(moe, 32 * GB));
+        Assert.Equal([new LoadPlan(-1, false), new LoadPlan(0, false)], LoadPlan.For(null, 8 * GB));   // unreadable header: try it all
+    }
+}
+
 public class PreferencesTests
 {
     [Fact]
