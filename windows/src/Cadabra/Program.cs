@@ -73,7 +73,7 @@ internal sealed class Tray : ApplicationContext
         settings = new ToolStripMenuItem("", null, (_, _) => ShowSettings());
         quit = new ToolStripMenuItem("", null, (_, _) => ExitThread());
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([status, new ToolStripSeparator(), toggle, history, settings, new ToolStripSeparator(), quit]);
+        menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), toggle, history, settings, new ToolStripSeparator(), quit });
         icon = new NotifyIcon { Icon = normal, ContextMenuStrip = menu, Visible = true, Text = "Cadabra" };
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
         app.Changed += Refresh;

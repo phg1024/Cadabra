@@ -181,7 +181,7 @@ internal sealed class SettingsForm : Form
         learnedList.Items.Clear();
         foreach (var fix in app.Learned.Fixes.OrderByDescending(f => f.LastSeen))
         {
-            var item = new ListViewItem([fix.Heard, fix.Meant, fix.Count.ToString()]) { Tag = fix.Id };
+            var item = new ListViewItem(new[] { fix.Heard, fix.Meant, fix.Count.ToString() }) { Tag = fix.Id };
             if (!fix.Confirmed) item.ForeColor = SystemColors.GrayText;
             learnedList.Items.Add(item);
         }
@@ -245,8 +245,8 @@ internal sealed class HistoryForm : Form
             if (MessageBox.Show(this, S.T("清除全部历史记录？", "Clear the whole history?"), "Cadabra", MessageBoxButtons.OKCancel) == DialogResult.OK) app.History.Clear();
         };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6) };
-        buttons.Controls.AddRange([save, copy, delete, clear]);
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 340 };
+        buttons.Controls.AddRange(new Control[] { save, copy, delete, clear });
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         split.Panel1.Controls.Add(list);
         split.Panel2.Controls.Add(editor);
         Controls.Add(split);
@@ -263,7 +263,7 @@ internal sealed class HistoryForm : Form
         list.BeginUpdate();
         list.Items.Clear();
         foreach (var entry in app.History.Entries)
-            list.Items.Add(new ListViewItem([entry.Date.ToLocalTime().ToString("g"), entry.Text.Replace('\n', ' ')]) { Tag = entry });
+            list.Items.Add(new ListViewItem(new[] { entry.Date.ToLocalTime().ToString("g"), entry.Text.Replace('\n', ' ') }) { Tag = entry });
         list.EndUpdate();
     }
 }

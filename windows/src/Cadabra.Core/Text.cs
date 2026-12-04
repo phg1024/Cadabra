@@ -106,7 +106,7 @@ public static class Text
         return string.Concat(chars.Skip(a).Take(b - a));
     }
 
-    static bool IsBlank(string ch) => IsWhitespace(ch) && ch != "\n" && ch != "\r" && ch != "\r\n" && ch != " " && ch != " "
+    static bool IsBlank(string ch) => IsWhitespace(ch) && ch != "\n" && ch != "\r" && ch != "\r\n" && ch != "\u2028" && ch != "\u2029"
         && ch != "\u000B" && ch != "\u000C" && ch != "\u0085";
 
     public static bool ContainsIgnoreCase(string text, string part) =>

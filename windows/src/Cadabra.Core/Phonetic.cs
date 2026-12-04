@@ -104,7 +104,7 @@ public static class Phonetic
         var words = text.ToLowerInvariant().SplitWhere(c => !char.IsLetter(c));
         if (words.Length == 0) return false;
         foreach (var w in words)
-            if (!w.All(c => c < 128) || !Dictionary.Value.Contains(w)) return false;
+            if (!w.All(c => c < 128) || !Words.Value.Contains(w)) return false;
         return true;
     }
 
@@ -112,7 +112,7 @@ public static class Phonetic
     public static bool IsSpelledRight(string word)
     {
         var w = word.ToLowerInvariant();
-        var dict = Dictionary.Value;
+        var dict = Words.Value;
         if (dict.Contains(w)) return true;
         foreach (var (suffix, minStem) in Inflections)
         {
@@ -150,7 +150,7 @@ public static class Phonetic
         return map;
     });
 
-    static readonly Lazy<HashSet<string>> Dictionary = new(() =>
+    static readonly Lazy<HashSet<string>> Words = new(() =>
     {
         var set = new HashSet<string>(240000, StringComparer.Ordinal);
         using var stream = new GZipStream(Resource("words.txt.gz"), CompressionMode.Decompress);
