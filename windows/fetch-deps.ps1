@@ -48,6 +48,31 @@ if (-not (Test-Path "$deps\llama\BUILD") -or (Get-Content "$deps\llama\BUILD") -
     Set-Content "$deps\llama\BUILD" $llamaBuild
 }
 
+# The Visual C++ runtime (vcruntime140.dll, msvcp140.dll...), which ONNX Runtime and llama.cpp need. A clean
+# Windows doesn't have it, so it goes next to the program (Microsoft allows that for these files). From a
+# Visual Studio or Build Tools install; else the copies in System32, where the runtime is installed.
+if (-not (Test-Path "$deps\vcruntime\vcruntime140.dll")) {
+    New-Item -ItemType Directory -Force "$deps\vcruntime" | Out-Null
+    $crt = $null
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $vs = & $vswhere -latest -products * -property installationPath
+        if ($vs) { $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 }
+    }
+    if ($crt) {
+        Copy-Item "$($crt.FullName)\*.dll" "$deps\vcruntime"
+        Write-Host "Visual C++ runtime from $($crt.FullName)"
+    } else {
+        $names = 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'concrt140.dll'
+        $found = $names | Where-Object { Test-Path "$env:SystemRoot\System32\$_" }
+        if ('vcruntime140.dll' -notin $found -or 'msvcp140.dll' -notin $found) {
+            throw 'The Visual C++ runtime is needed to build: install Visual Studio Build Tools, or the runtime itself (https://aka.ms/vs/17/release/vc_redist.x64.exe).'
+        }
+        $found | ForEach-Object { Copy-Item "$env:SystemRoot\System32\$_" "$deps\vcruntime" }
+        Write-Host 'Visual C++ runtime from System32'
+    }
+}
+
 if ($TestModel) {
     Fetch 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf' `
         "$deps\test-model.gguf" 'BD258782E35F7F458F8ACED1ADC053E6E92E89BC735BA3BE89D38A06121DC517'

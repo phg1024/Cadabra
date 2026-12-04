@@ -12,6 +12,8 @@
   <!-- From fetch-deps.ps1: llama.cpp's libraries next to the program, the speech model in model\. -->
   <ItemGroup>
     <None Include="..\..\deps\llama\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <!-- The Visual C++ runtime that ONNX Runtime and llama.cpp need: a clean Windows doesn't have it. -->
+    <None Include="..\..\deps\vcruntime\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <None Include="..\..\deps\model\model.int8.onnx;..\..\deps\model\tokens.txt;..\..\deps\model\LICENSE" Link="model\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" Condition="Exists('..\..\deps\model\model.int8.onnx')" />
   </ItemGroup>
 </Project>
