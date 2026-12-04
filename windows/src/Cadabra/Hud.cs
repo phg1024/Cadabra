@@ -174,9 +174,11 @@ internal sealed class Hud : Form
     {
         var text = dark ? Color.White : Look.Ink;
         var notice = dark ? Look.NoticeDark : Look.NoticeLight;
-        using var font = new Font(Look.FontFamily, 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var strong = new Font(Look.FontFamily, 13 * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var small = new Font(Look.FontFamily, 12 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        // Chinese, Japanese and Korean in a font made for them: GDI+'s fallback mixed glyphs of two fonts.
+        string family = Look.FamilyFor(state.Mode == Mode.Recording ? state.Live + state.Hint : state.Text + S.T("已输入", "Done"));
+        using var font = new Font(family, 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var strong = new Font(family, 13 * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var small = new Font(family, 12 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         using var measure = Graphics.FromHwnd(IntPtr.Zero);
         float Width(string s, Font f) => s.Length == 0 ? 0 : measure.MeasureString(s, f, PointF.Empty, StringFormat.GenericTypographic).Width;
 
@@ -210,14 +212,14 @@ internal sealed class Hud : Form
         g.Clear(Color.Transparent);
 
         var bar = new RectangleF(room, room - 2 * scale, barWidth, barHeight);
-        // A soft shadow: rings of falling alpha below the bar.
-        for (int i = 8; i >= 1; i--)
+        // A soft shadow: many faint rings, darkest under the bar.
+        for (int i = 10; i >= 0; i--)
         {
             var ring = bar;
-            ring.Inflate(i * scale, i * scale);
-            ring.Offset(0, 3 * scale);
+            ring.Inflate((i * 0.9f - 2) * scale, (i * 0.9f - 2) * scale);
+            ring.Offset(0, 3.5f * scale);
             using var path = Look.Rounded(ring, ring.Height / 2);
-            using var shade = new SolidBrush(Color.FromArgb((int)((dark ? 34 : 16) * (1 - i / 9f)), 0, 0, 0));
+            using var shade = new SolidBrush(Color.FromArgb((int)((dark ? 13 : 6) * (1 - i / 11f) + 1), 0, 0, 0));
             g.FillPath(shade, path);
         }
         using (var capsule = Look.Rounded(bar, bar.Height / 2))

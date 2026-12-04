@@ -59,6 +59,12 @@ internal static class Look
     public static readonly string FontFamily = new[] { "Segoe UI Variable Text", "Segoe UI" }
         .FirstOrDefault(name => System.Drawing.FontFamily.Families.Any(f => f.Name == name)) ?? "Segoe UI";
 
+    /// <summary>Microsoft YaHei UI for text with Chinese, Japanese or Korean in it; the UI font otherwise.</summary>
+    public static string FamilyFor(string text) =>
+        HasYaHei && text.Any(c => c >= 0x2E80 && c <= 0x9FFF || c >= 0xAC00 && c <= 0xD7AF || c >= 0xFF00 && c <= 0xFFEF) ? "Microsoft YaHei UI" : FontFamily;
+
+    static readonly bool HasYaHei = System.Drawing.FontFamily.Families.Any(f => f.Name == "Microsoft YaHei UI");
+
     /// <summary>A plump five-pointed star: rounded corners from a round-joined stroke in the same gold.</summary>
     public static void Star(Graphics g, PointF center, float radius, int alpha = 255)
     {

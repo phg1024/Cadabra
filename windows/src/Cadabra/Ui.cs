@@ -24,6 +24,12 @@ internal static class Ui
         app.ThemeMode = Look.Override is { } dark ? (dark ? W.ThemeMode.Dark : W.ThemeMode.Light) : W.ThemeMode.System;
 #pragma warning restore WPF0001
         app.Resources["Switch"] = W.Markup.XamlReader.Parse(SwitchStyle);
+        app.Resources["NavItem"] = W.Markup.XamlReader.Parse(NavItemStyle);
+        ApplyAccent(Look.Dark);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && Look.Override == null) app.Dispatcher.BeginInvoke(() => ApplyAccent(Look.Dark));
+        };
     }
 
     /// <summary>For snapshots: light or dark.</summary>
@@ -32,6 +38,28 @@ internal static class Ui
 #pragma warning disable WPF0001
         if (app != null) app.ThemeMode = dark ? W.ThemeMode.Dark : W.ThemeMode.Light;
 #pragma warning restore WPF0001
+        ApplyAccent(dark);
+    }
+
+    /// <summary>Cadabra's accent (docs/visual-language.md) instead of the system's, for switches, buttons and selection.</summary>
+    static void ApplyAccent(bool dark)
+    {
+        if (app == null) return;
+        WM.Color C(Color c, byte a = 255) => WM.Color.FromArgb(a, c.R, c.G, c.B);
+        var accent = dark ? Look.AccentDark : Look.Accent;
+        var onAccent = dark ? Look.Ink : Color.White;
+        void Brush(string key, WM.Color color) { var b = new WM.SolidColorBrush(color); b.Freeze(); app.Resources[key] = b; }
+        Brush("AccentFillColorDefaultBrush", C(accent));
+        Brush("AccentFillColorSecondaryBrush", C(accent, 0xE6));
+        Brush("AccentFillColorTertiaryBrush", C(accent, 0xCC));
+        Brush("AccentTextFillColorPrimaryBrush", C(accent));
+        Brush("AccentTextFillColorSecondaryBrush", C(accent));
+        Brush("TextOnAccentFillColorPrimaryBrush", C(onAccent));
+        Brush("AccentControlElevationBorderBrush", C(accent));
+        app.Resources["SystemAccentColor"] = C(accent);
+        app.Resources["SystemAccentColorLight1"] = C(Look.Accent);
+        app.Resources["SystemAccentColorLight2"] = C(Look.AccentDark);
+        app.Resources["SystemAccentColorDark1"] = C(Look.Accent);
     }
 
     /// <summary>Makes <paramref name="window"/> a Cadabra window: icon, keyboard from the WinForms loop, rounded corners.</summary>
@@ -165,6 +193,44 @@ internal static class Ui
         catch (Exception e) { Cadabra.Log.Write($"couldn't open {target}: {e.Message}"); }
     }
 
+    /// <summary>A navigation item like Windows Settings': a soft fill when selected or under the pointer, and an accent pill.</summary>
+    const string NavItemStyle = """
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ListBoxItem">
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Grid Margin="0,2" Background="Transparent">
+                  <Border x:Name="Fill" CornerRadius="5" Background="Transparent"/>
+                  <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
+                          Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed"/>
+                  <ContentPresenter Margin="10,7,8,7"/>
+                </Grid>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                    <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+        """;
+
+    /// <summary>Takes <paramref name="element"/> out of the panel it is in, so a page built again can hold it.</summary>
+    public static T Detach<T>(T element) where T : W.FrameworkElement
+    {
+        if (element.Parent is WC.Panel panel) panel.Children.Remove(element);
+        else if (element.Parent is WC.ContentControl content) content.Content = null;
+        else if (element.Parent is WC.Decorator decorator) decorator.Child = null;
+        return element;
+    }
+
     /// <summary>A switch drawn like Windows 11's: a pill with a knob, the accent color when on.</summary>
     const string SwitchStyle = """
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -220,6 +286,7 @@ internal sealed class SettingsWindow : W.Window
     public SettingsWindow(AppController app)
     {
         this.app = app;
+        nav.SetResourceReference(WC.ItemsControl.ItemContainerStyleProperty, "NavItem");
         Ui.Prepare(this);
         Title = S.T("Cadabra 设置", "Cadabra Settings");
         Width = 920; Height = 680; MinWidth = 720; MinHeight = 480;
@@ -254,14 +321,14 @@ internal sealed class SettingsWindow : W.Window
         side.Children.Add(header);
         foreach (var (title, glyph, _) in sections)
         {
-            var item = new WC.StackPanel { Orientation = WC.Orientation.Horizontal, Margin = new W.Thickness(4, 6, 4, 6) };
+            var item = new WC.StackPanel { Orientation = WC.Orientation.Horizontal };
             item.Children.Add(Ui.Glyph(glyph, 16));
             var label = Ui.Text(title, 14, wrap: false);
             label.Margin = new W.Thickness(14, 0, 0, 0);
             item.Children.Add(label);
             nav.Items.Add(new WC.ListBoxItem { Content = item });
         }
-        var historyLink = new WC.StackPanel { Orientation = WC.Orientation.Horizontal, Margin = new W.Thickness(4, 6, 4, 6) };
+        var historyLink = new WC.StackPanel { Orientation = WC.Orientation.Horizontal };
         historyLink.Children.Add(Ui.Glyph("", 16));
         var historyLabel = Ui.Text(S.T("历史记录…", "History…"), 14, wrap: false);
         historyLabel.Margin = new W.Thickness(14, 0, 0, 0);
@@ -292,7 +359,7 @@ internal sealed class SettingsWindow : W.Window
     public void Show(int index)
     {
         shown = index;
-        if (nav.SelectedIndex != index) nav.SelectedIndex = index;
+        if (nav.SelectedIndex != index) { nav.SelectedIndex = index; return; }   // its SelectionChanged comes back here
         var content = new WC.StackPanel { MaxWidth = 820 };
         var title = Ui.Text(sections[index].Title, 28, strong: true);
         title.Margin = new W.Thickness(0, 0, 0, 8);
@@ -370,9 +437,9 @@ internal sealed class SettingsWindow : W.Window
         intro.Margin = new W.Thickness(0, 0, 0, 14);
         panel.Children.Add(intro);
         var state = new WC.StackPanel();
-        state.Children.Add(correctionStatus);
-        state.Children.Add(progress);
-        var stateRow = Ui.Row(S.T("状态", "Status"), null, download, "");
+        state.Children.Add(Ui.Detach(correctionStatus));
+        state.Children.Add(Ui.Detach(progress));
+        var stateRow = Ui.Row(S.T("状态", "Status"), null, Ui.Detach(download), "");
         ((WC.StackPanel)stateRow.Children.OfType<WC.StackPanel>().First()).Children.Add(state);
         panel.Children.Add(Ui.Card(
             Ui.Row(S.T("用大模型纠错", "Correct with a language model"), null, Ui.Switch(Prefs.Correction, v => { Prefs.Correction = v; Changed(); app.ApplyCorrection(); UpdateFrom(app); }), ""),
@@ -415,7 +482,7 @@ internal sealed class SettingsWindow : W.Window
         folder.Margin = new W.Thickness(8, 0, 0, 0);
         buttons.Children.Add(folder);
         var list = new WC.StackPanel();
-        list.Children.Add(learned);
+        list.Children.Add(Ui.Detach(learned));
         list.Children.Add(buttons);
         panel.Children.Add(Ui.Card(
             Ui.Row(S.T("从我对听写结果的修改中学习", "Learn from my fixes to dictated text"),
@@ -668,6 +735,12 @@ internal static class Snapshots
 
     public static void Take(string folder)
     {
+        try { TakeAll(folder); }
+        catch (Exception e) { File.WriteAllText(Path.Combine(folder, "error.txt"), e.ToString()); throw; }
+    }
+
+    static void TakeAll(string folder)
+    {
         Running = true;
         Directory.CreateDirectory(folder);
         var data = Path.Combine(folder, "data");
@@ -742,13 +815,20 @@ internal static class Snapshots
         window.Show();
         window.Activate();
         Pump(900);
-        var source = W.PresentationSource.FromVisual(window);
-        double sx = source?.CompositionTarget?.TransformToDevice.M11 ?? 1, sy = source?.CompositionTarget?.TransformToDevice.M22 ?? 1;
-        var rect = new Rectangle((int)(window.Left * sx), (int)(window.Top * sy), (int)(window.ActualWidth * sx), (int)(window.ActualHeight * sy));
+        // The window as drawn, without the invisible resize borders around it.
+        var hwnd = new W.Interop.WindowInteropHelper(window).Handle;
+        DwmGetWindowAttribute(hwnd, 9, out var frame, Marshal.SizeOf<RECT>());   // DWMWA_EXTENDED_FRAME_BOUNDS
+        var rect = Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
         using var bitmap = new Bitmap(rect.Width, rect.Height);
         using (var g = Graphics.FromImage(bitmap)) g.CopyFromScreen(rect.Location, Point.Empty, rect.Size);
         bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
 
     /// <summary>Runs the message loop for <paramref name="ms"/> milliseconds.</summary>
     static void Pump(int ms)
