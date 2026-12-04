@@ -46,8 +46,11 @@ jobs:
       - name: Build
         run: |
           dotnet publish windows/src/Cadabra.Cli -c Release -r win-x64 --self-contained -o out/cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet publish windows/src/Cadabra -c Release -o out/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet publish windows/tests/TestTarget -c Release -r win-x64 --self-contained -o out/target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Same transcripts as the Mac version
         run: |
@@ -63,7 +66,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: End to end on the desktop
-        run: ./windows/tests/e2e.ps1 -App out/app/Cadabra.exe -Target out/target/TestTarget.exe -ModelDir out/app/model -Golden windows/tests/golden.json -OutDir e2e-out
+        run: ./windows/tests/e2e.ps1 -App "$PWD/out/app/Cadabra.exe" -Target "$PWD/out/target/TestTarget.exe" -ModelDir "$PWD/out/app/model" -Golden windows/tests/golden.json -OutDir e2e-out
 
       - name: Screenshots and log
         if: always()

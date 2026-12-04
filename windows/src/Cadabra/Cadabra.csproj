@@ -14,7 +14,7 @@
     <SelfContained>true</SelfContained>
     <PlatformTarget>x64</PlatformTarget>
     <!-- Application.SetColorMode (dark mode) is still marked experimental. -->
-    <NoWarn>$(NoWarn);WFO5001;WFO5002</NoWarn>
+    <NoWarn>$(NoWarn);WFO5001;WFO5002;WFO1000</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Cadabra.ico" LogicalName="Cadabra.ico" />
