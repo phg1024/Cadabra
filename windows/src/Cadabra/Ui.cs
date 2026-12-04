@@ -650,7 +650,7 @@ internal sealed class TrayPanel : W.Window
         UpdateLayout();
         var area = W.SystemParameters.WorkArea;
         var dpi = WM.VisualTreeHelper.GetDpi(this);
-        var cursor = Cursor.Position;
+        var cursor = System.Windows.Forms.Cursor.Position;
         double x = cursor.X / dpi.DpiScaleX - ActualWidth / 2, y = area.Bottom - ActualHeight - 12;
         Left = Math.Clamp(x, area.Left + 12, area.Right - ActualWidth - 12);
         Top = Math.Max(area.Top + 12, y);
