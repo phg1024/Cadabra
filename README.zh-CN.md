@@ -48,6 +48,8 @@ Cadabra（1.2 之前叫 MyWisper）是 macOS 菜单栏上的语音输入工具�
 3. 欢迎窗口会请你授权两项：
    - **麦克风**：听你说话。
    - **辅助功能**：全局快捷键，以及把文字粘贴到光标处（模拟按 ⌘V）。
+
+**Windows（预览版）**：从同一个 [Releases](https://github.com/phg1024/Cadabra/releases/latest) 下载 `Cadabra-x.y.z-windows-x64.zip`，解压后运行 `Cadabra.exe`（Windows 提示发布者未知时，点「更多信息 › 仍要运行」）。按住右 Alt 说话。它刚做出来，目前只在 GitHub 的 Windows 测试机上测过，详见 [windows/README.md](windows/README.md)。
 4. 可选：设置 › 通用 › **登录时自动启动**。
 
 需要 macOS 15 或更新版本，Apple 芯片（M1 或更新）。

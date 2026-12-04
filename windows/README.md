@@ -4,14 +4,15 @@ Dictation that runs on your own PC, like the Mac app: hold a key, talk, let go, 
 where the cursor is. Speech is recognized by SenseVoice-Small on this computer; an optional local Qwen
 model checks the text for misheard words. Neither the audio nor the text leaves the computer.
 
-**Status: early.** It builds and passes its tests on GitHub's Windows machines (see below), but it hasn't
-been used on a real Windows PC yet.
+**Status: preview** (first released with Cadabra 1.5.0). It builds and passes its tests on GitHub's
+Windows machines (see below), but it hasn't been used much on real Windows PCs yet.
 
 ## Using it
 
-1. Download `Cadabra-windows-x64.zip` from the latest run of the
-   [Windows workflow](../../actions/workflows/windows.yml) (Artifacts, at the bottom of a run), unzip it
-   anywhere, and run `Cadabra.exe`. Nothing to install; .NET is included.
+1. Download `Cadabra-x.y.z-windows-x64.zip` from [Releases](https://github.com/phg1024/Cadabra/releases/latest)
+   (or a newer build from the latest run of the [Windows workflow](../../actions/workflows/windows.yml),
+   under Artifacts), unzip it anywhere, and run `Cadabra.exe`. Nothing to install; .NET is included.
+   Needs 64-bit Windows 10 or 11.
 2. Windows may warn that the app is from an unknown publisher (it isn't signed): **More info › Run anyway**.
 3. Cadabra sits in the tray (the notification area). Hold **right Alt**, talk, release. Or tap right Alt
    to start and tap it again when you're done. **Esc** cancels.

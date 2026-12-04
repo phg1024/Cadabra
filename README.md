@@ -48,6 +48,8 @@ With [Homebrew](https://brew.sh): `brew install --cask phg1024/tap/cadabra` (Hom
 3. The welcome window asks for two permissions:
    - **Microphone**: to hear you.
    - **Accessibility**: for the global shortcut and to paste the text at your cursor (it sends ⌘V).
+
+**Windows (preview):** download `Cadabra-x.y.z-windows-x64.zip` from the same [Releases](https://github.com/phg1024/Cadabra/releases/latest), unzip it and run `Cadabra.exe` (if Windows warns about an unknown publisher: **More info › Run anyway**). Hold right Alt to talk. It's new and has only been tested on GitHub's Windows machines so far; see [windows/README.md](windows/README.md).
 4. Optional: Settings › General › **Open at login**.
 
 Requires macOS 15 or later on Apple silicon (M1 or newer).

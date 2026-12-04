@@ -2,7 +2,7 @@ name: Windows
 
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
     paths: ['windows/**', '.github/workflows/windows.yml']
   pull_request:
     paths: ['windows/**', '.github/workflows/windows.yml']
