@@ -10,47 +10,53 @@ namespace Cadabra;
 /// A Qwen model that Cadabra can download for correction. Pinned to one Hugging Face revision and
 /// checked against its SHA-256 after downloading. The same files as the Mac version's.
 /// </summary>
-public enum CorrectionModel { Qwen36bA3B, Qwen4B }
+public enum CorrectionModel { Qwen4A3B, Qwen36bA3B, Qwen4B }
+
+/// <summary>One file of a model: llama.cpp splits big ones (…-00001-of-00002.gguf), loaded from the first with the others next to it.</summary>
+public sealed record ModelPart(string Name, string Sha256, long Bytes);
 
 public static class CorrectionModels
 {
-    public static string FileName(this CorrectionModel m) => m switch
+    public static IReadOnlyList<ModelPart> Parts(this CorrectionModel m) => m switch
     {
-        CorrectionModel.Qwen36bA3B => "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
-        _ => "Qwen3.5-4B-Q4_K_M.gguf",
+        CorrectionModel.Qwen4A3B =>
+        [
+            new("Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8", 24_719_106_144),
+            new("Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", 11_520_258_240),
+        ],
+        CorrectionModel.Qwen36bA3B => [new("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61", 22_134_528_992)],
+        _ => [new("Qwen3.5-4B-Q4_K_M.gguf", "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", 2_740_937_888)],
     };
 
-    public static Uri Url(this CorrectionModel m) => new(m switch
+    /// <summary>Where a part is downloaded from: pinned to one Hugging Face revision (the same files as the Mac version's).</summary>
+    public static Uri Url(this CorrectionModel m, ModelPart part) => new(m switch
     {
-        CorrectionModel.Qwen36bA3B => $"https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/{m.FileName()}",
-        _ => $"https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/{m.FileName()}",
+        CorrectionModel.Qwen4A3B => $"https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-Q4_K_XL/{part.Name}",
+        CorrectionModel.Qwen36bA3B => $"https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c/{part.Name}",
+        _ => $"https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/{part.Name}",
     });
 
-    public static string Sha256(this CorrectionModel m) => m switch
-    {
-        CorrectionModel.Qwen36bA3B => "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
-        _ => "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
-    };
+    /// <summary>The file llama.cpp is pointed at.</summary>
+    public static string FileName(this CorrectionModel m) => m.Parts()[0].Name;
 
-    public static long Bytes(this CorrectionModel m) => m switch
-    {
-        CorrectionModel.Qwen36bA3B => 22_134_528_992,
-        _ => 2_740_937_888,
-    };
+    public static long Bytes(this CorrectionModel m) => m.Parts().Sum(p => p.Bytes);
 
     public static string Title(this CorrectionModel m)
     {
         var size = $"{m.Bytes() / 1e9:0.#} GB";
         return m switch
         {
-            CorrectionModel.Qwen36bA3B => S.T($"Qwen3.6 35B-A3B（{size}，更准，需要 48GB 以上内存）", $"Qwen3.6 35B-A3B ({size}, more accurate, needs 48 GB of memory or more)"),
+            CorrectionModel.Qwen4A3B => S.T($"Qwen4 35B-A3B（{size}，最准，需要 64GB 以上内存）", $"Qwen4 35B-A3B ({size}, the most accurate, needs 64 GB of memory or more)"),
+            CorrectionModel.Qwen36bA3B => S.T($"Qwen3.6 35B-A3B（{size}，需要 48GB 以上内存）", $"Qwen3.6 35B-A3B ({size}, needs 48 GB of memory or more)"),
             _ => S.T($"Qwen3.5 4B（{size}，适合内存较小的电脑）", $"Qwen3.5 4B ({size}, for computers with less memory)"),
         };
     }
 
-    /// <summary>The bigger model when this computer has room for it.</summary>
-    public static CorrectionModel Recommended =>
-        (ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >= 48UL << 30 ? CorrectionModel.Qwen36bA3B : CorrectionModel.Qwen4B;
+    /// <summary>The biggest model this computer has room for (in memory and on the GPU together).</summary>
+    public static CorrectionModel Recommended => RecommendedFor((ulong)GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
+    public static CorrectionModel RecommendedFor(ulong memory) =>
+        memory >= 64UL << 30 ? CorrectionModel.Qwen4A3B : memory >= 48UL << 30 ? CorrectionModel.Qwen36bA3B : CorrectionModel.Qwen4B;
 
     public static string Directory => Path.Combine(Paths.Local, "Models");
 
@@ -58,7 +64,13 @@ public static class CorrectionModels
     public static string LocalPath(this CorrectionModel m) =>
         Environment.GetEnvironmentVariable("CADABRA_LLM_MODEL") ?? Path.Combine(Directory, m.FileName());
 
-    public static bool IsDownloaded(this CorrectionModel m) => File.Exists(m.LocalPath());
+    public static string PartPath(ModelPart part) => Path.Combine(Directory, part.Name);
+
+    /// <summary>The parts still to download.</summary>
+    public static List<ModelPart> Missing(this CorrectionModel m) => m.Parts().Where(p => !File.Exists(PartPath(p))).ToList();
+
+    public static bool IsDownloaded(this CorrectionModel m) =>
+        Environment.GetEnvironmentVariable("CADABRA_LLM_MODEL") != null ? File.Exists(m.LocalPath()) : m.Missing().Count == 0;
 }
 
 /// <summary>
@@ -168,6 +180,7 @@ public sealed class Corrector : IDisposable
     // MARK: Downloading
 
     /// <summary>Only after the user clicked Download.</summary>
+    /// <summary>Downloads the parts of <paramref name="choice"/> still missing, one after another, each checked against its SHA-256.</summary>
     public void StartDownload(CorrectionModel choice)
     {
         CancelDownload();
@@ -177,50 +190,56 @@ public sealed class Corrector : IDisposable
         Set(State.Downloading);
         _ = Task.Run(async () =>
         {
-            var partial = Path.Combine(CorrectionModels.Directory, choice.FileName() + ".part");
+            string? partial = null;
             try
             {
                 System.IO.Directory.CreateDirectory(CorrectionModels.Directory);
                 using var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
-                using var response = await http.GetAsync(choice.Url(), HttpCompletionOption.ResponseHeadersRead, cancel.Token);
-                response.EnsureSuccessStatusCode();
-                long total = response.Content.Headers.ContentLength ?? choice.Bytes();
-                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                await using (var source = await response.Content.ReadAsStreamAsync(cancel.Token))
-                await using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, true))
+                long total = choice.Bytes(), done = total - choice.Missing().Sum(p => p.Bytes);
+                foreach (var part in choice.Missing())
                 {
-                    var buffer = new byte[1 << 20];
-                    long written = 0;
-                    var lastReport = Stopwatch.StartNew();
-                    int n;
-                    while ((n = await source.ReadAsync(buffer, cancel.Token)) > 0)
+                    partial = CorrectionModels.PartPath(part) + ".part";
+                    using var response = await http.GetAsync(choice.Url(part), HttpCompletionOption.ResponseHeadersRead, cancel.Token);
+                    response.EnsureSuccessStatusCode();
+                    using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    await using (var source = await response.Content.ReadAsStreamAsync(cancel.Token))
+                    await using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, true))
                     {
-                        hasher.AppendData(buffer, 0, n);
-                        await file.WriteAsync(buffer.AsMemory(0, n), cancel.Token);
-                        written += n;
-                        if (lastReport.ElapsedMilliseconds > 250)
+                        var buffer = new byte[1 << 20];
+                        long written = 0;
+                        var lastReport = Stopwatch.StartNew();
+                        int n;
+                        while ((n = await source.ReadAsync(buffer, cancel.Token)) > 0)
                         {
-                            DownloadProgress = (double)written / total;
-                            Changed?.Invoke();
-                            lastReport.Restart();
+                            hasher.AppendData(buffer, 0, n);
+                            await file.WriteAsync(buffer.AsMemory(0, n), cancel.Token);
+                            written += n;
+                            if (lastReport.ElapsedMilliseconds > 250)
+                            {
+                                DownloadProgress = (double)(done + written) / total;
+                                Changed?.Invoke();
+                                lastReport.Restart();
+                            }
                         }
                     }
+                    var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
+                    if (hash != part.Sha256)
+                    {
+                        File.Delete(partial);
+                        download = null;
+                        Set(State.Failed, S.T("下载的文件校验不对，已丢弃，请重新下载", "The download didn’t match its checksum and was discarded; please download again"));
+                        return;
+                    }
+                    File.Move(partial, CorrectionModels.PartPath(part), overwrite: true);
+                    partial = null;
+                    done += part.Bytes;
                 }
-                var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
-                if (hash != choice.Sha256())
-                {
-                    File.Delete(partial);
-                    download = null;
-                    Set(State.Failed, S.T("下载的文件校验不对，已丢弃，请重新下载", "The download didn’t match its checksum and was discarded; please download again"));
-                    return;
-                }
-                File.Move(partial, Path.Combine(CorrectionModels.Directory, choice.FileName()), overwrite: true);
                 download = null;
                 if (wanted is { } w) { Status = State.Off; Configure(true, w); } else Set(State.Off);
             }
             catch (OperationCanceledException)
             {
-                try { File.Delete(partial); } catch (IOException) { }
+                try { if (partial != null) File.Delete(partial); } catch (IOException) { }
             }
             catch (Exception e)
             {
@@ -401,6 +420,10 @@ public sealed class Corrector : IDisposable
     unsafe string Prompt(string system, string user)
     {
         var template = Llama.llama_model_chat_template(model, IntPtr.Zero);
+        // Qwen4's template opens with a system turn of its own that sets the reasoning effort, and with it off
+        // closes the thinking at once (no newlines); llama.cpp's built-in templates don't know it.
+        if (template != IntPtr.Zero && (Marshal.PtrToStringUTF8(template) ?? "").Contains("Reasoning effort is set to ", StringComparison.Ordinal))
+            return QwenFourPrompt(system, user);
         var strings = new[] { Llama.Utf8("system"), Llama.Utf8(system), Llama.Utf8("user"), Llama.Utf8(user) };
         try
         {
@@ -426,6 +449,10 @@ public sealed class Corrector : IDisposable
             foreach (var s in strings) Marshal.FreeHGlobal(s);
         }
     }
+
+    public static string QwenFourPrompt(string system, string user) =>
+        $"<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\n{system}<|im_end|>\n" +
+        $"<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think></think>";
 
     static unsafe int[] Tokenize(string text, IntPtr vocab)
     {
@@ -652,6 +679,6 @@ public sealed class Corrector : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>Only a model that takes more than a quarter of the memory is put to rest.</summary>
-    public static bool Rests(ulong modelBytes, ulong memory) => modelBytes > memory / 4;
+    /// <summary>Only a model that takes more than a third of the memory is put to rest.</summary>
+    public static bool Rests(ulong modelBytes, ulong memory) => modelBytes > memory / 3;
 }

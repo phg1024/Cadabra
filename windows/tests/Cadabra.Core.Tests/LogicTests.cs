@@ -293,8 +293,9 @@ public class CorrectorTests
     public void OnlyABigModelIsPutToRest()
     {
         const ulong gb = 1UL << 30;
-        Assert.False(Corrector.Rests(21 * gb, 128 * gb));
-        Assert.True(Corrector.Rests(21 * gb, 32 * gb));
+        Assert.False(Corrector.Rests(36 * gb, 128 * gb));
+        Assert.True(Corrector.Rests(36 * gb, 64 * gb));
+        Assert.True(Corrector.Rests(21 * gb, 48 * gb));
         Assert.False(Corrector.Rests(3 * gb, 16 * gb));
     }
 
@@ -321,6 +322,50 @@ public class RewriteTests
         Assert.Equal("好的，明天见。", Corrector.CleanRewrite("“好的，明天见。”"));
         Assert.Equal("\"a\" and \"b\"", Corrector.CleanRewrite("\"a\" and \"b\""));   // not one quote around it all
         Assert.Equal("改好了", Corrector.CleanRewrite("<文字>改好了</文字>"));
+    }
+}
+
+public class CorrectionModelTests
+{
+    [Fact]
+    public void TheBiggestModelThatFitsIsRecommended()
+    {
+        const ulong GB = 1UL << 30;
+        Assert.Equal(CorrectionModel.Qwen4A3B, CorrectionModels.RecommendedFor(128 * GB));
+        Assert.Equal(CorrectionModel.Qwen4A3B, CorrectionModels.RecommendedFor(64 * GB));
+        Assert.Equal(CorrectionModel.Qwen36bA3B, CorrectionModels.RecommendedFor(48 * GB));
+        Assert.Equal(CorrectionModel.Qwen4B, CorrectionModels.RecommendedFor(32 * GB));
+    }
+
+    [Fact]
+    public void QwenFourIsTwoFilesLoadedFromTheFirst()
+    {
+        Assert.Equal(36_239_364_384, CorrectionModel.Qwen4A3B.Bytes());
+        Assert.EndsWith("-00001-of-00002.gguf", CorrectionModel.Qwen4A3B.FileName());
+        Assert.Equal(CorrectionModel.Qwen4A3B.Parts()[1].Name, GgufInfo.SplitPath(CorrectionModel.Qwen4A3B.FileName(), 2, 2));
+        Assert.Contains("/UD-Q4_K_XL/", CorrectionModel.Qwen4A3B.Url(CorrectionModel.Qwen4A3B.Parts()[1]).AbsolutePath);
+    }
+
+    [Fact]
+    public void QwenFourPromptTurnsThinkingOff()
+    {
+        var prompt = Corrector.QwenFourPrompt("SYS", "USER");
+        Assert.StartsWith("<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>system\nSYS<|im_end|>", prompt);
+        Assert.EndsWith("<|im_start|>assistant\n<think></think>", prompt);
+    }
+
+    [Fact]
+    public void TheSavedChoiceIsReadByName()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cadabra-model-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{ \"correctionModel\": \"qwen36bA3B\" }");
+            Assert.Equal(CorrectionModel.Qwen36bA3B, Preferences.Load(path).CorrectionModel);
+            File.WriteAllText(path, "{ \"correctionModel\": \"qwen4A3B\" }");
+            Assert.Equal(CorrectionModel.Qwen4A3B, Preferences.Load(path).CorrectionModel);
+        }
+        finally { File.Delete(path); }
     }
 }
 
