@@ -155,9 +155,7 @@ internal sealed class AppController : IDisposable
 
     void HotkeyDown(Mode pressed)
     {
-        pressTime = DateTime.UtcNow;
-        var key = pressed == Mode.Rewrite ? Prefs.RewriteKey : Prefs.Hotkey;
-        if (key is Hotkey.RightAlt or Hotkey.LeftAlt) TextInjector.DefuseAlt();
+        pressTime = DateTime.UtcNow;   // (an Alt key was already made harmless by the keyboard hook)
         if (IsRecording)
         {
             // Held-to-talk never sees a second press, unless the release went missing: stop then too.

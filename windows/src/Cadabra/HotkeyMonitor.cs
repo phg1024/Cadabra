@@ -83,8 +83,8 @@ internal sealed class HotkeyMonitor : IDisposable
         bool down = message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
         bool up = message is Native.WM_KEYUP or Native.WM_SYSKEYUP;
         if (OnCapture is { } capture && down) return Send(() => capture(vk));
-        if (vk == Hotkey.VirtualKey()) return Track(ref held, down, up, OnDown, OnUp);
-        if (EditHotkey is { } edit && vk == edit.VirtualKey()) return Track(ref editHeld, down, up, OnEditDown, OnEditUp);
+        if (vk == Hotkey.VirtualKey()) return Track(vk, ref held, down, up, OnDown, OnUp);
+        if (EditHotkey is { } edit && vk == edit.VirtualKey()) return Track(vk, ref editHeld, down, up, OnEditDown, OnEditUp);
         if (vk == 0x1B && down)   // esc
             return OnEscape is { } escape && Send(escape);
         if ((held || editHeld) && down) Post(OnChord);   // Alt+F-style: the key was a modifier for something else
@@ -96,10 +96,18 @@ internal sealed class HotkeyMonitor : IDisposable
     /// swallowed: what Cadabra types meanwhile lets go of the modifier first (Alt+Backspace would undo,
     /// Ctrl+Backspace take a word), and a repeat would put it down again.
     /// </summary>
-    bool Track(ref bool isHeld, bool down, bool up, Action? onDown, Action? onUp)
+    bool Track(int vk, ref bool isHeld, bool down, bool up, Action? onDown, Action? onUp)
     {
         if (down && isHeld) return true;
-        if (down) { isHeld = true; Post(onDown); }
+        if (down)
+        {
+            isHeld = true;
+            // Alt pressed and released on its own opens the app's menu, which then eats the next key (a
+            // backspace of the live text, say). The harmless key that makes it a chord goes in right here,
+            // before the release can: from the UI thread it was late whenever that thread was busy.
+            if (vk is 0xA4 or 0xA5) TextInjector.DefuseAlt();
+            Post(onDown);
+        }
         else if (up && isHeld) { isHeld = false; Post(onUp); }
         return false;
     }
