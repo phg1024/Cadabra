@@ -137,18 +137,24 @@ internal static class TextInjector
         var up = new List<Native.INPUT>();
         foreach (int vk in new[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C })
             if ((Native.GetAsyncKeyState(vk) & 0x8000) != 0)
-                up.Add(Native.Key((ushort)vk, true, HotkeyMonitor.Marker, extended: vk is 0xA3 or 0xA5));
-        if (up.Count > 0) Native.SendInput((uint)up.Count, [.. up], System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
+                up.Add(Native.Key((ushort)vk, true, HotkeyMonitor.Marker, extended: vk is 0xA3 or 0xA5 or 0x5B or 0x5C));
+        if (up.Count == 0) return;
+        // Alt or Win let go of with nothing pressed since would open the menu or Start: a harmless key first.
+        if (up.Any(i => i.u.ki.wVk is 0xA4 or 0xA5 or 0x5B or 0x5C)) up.InsertRange(0, MenuMask());
+        Native.SendInput((uint)up.Count, [.. up], System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
     }
 
     /// <summary>
-    /// Pressing and releasing Alt on its own opens the menu bar of the app in front. While Alt is the
-    /// dictation key, a harmless key in between makes it a chord instead (VK 0xE8 is unassigned).
+    /// A harmless key press (VK 0xE8 is unassigned; AutoHotkey's "menu mask key" is the same): between an Alt
+    /// press and its release it makes the two a chord, so the app in front doesn't open its menu.
     /// </summary>
-    public static void DefuseAlt()
+    static Native.INPUT[] MenuMask() => [Native.Key(0xE8, false, HotkeyMonitor.Marker), Native.Key(0xE8, true, HotkeyMonitor.Marker)];
+
+    /// <summary>The release of Alt key <paramref name="vk"/>, after the menu mask key, in one go.</summary>
+    public static void ReleaseAlt(int vk)
     {
-        var inputs = new[] { Native.Key(0xE8, false, HotkeyMonitor.Marker), Native.Key(0xE8, true, HotkeyMonitor.Marker) };
-        Native.SendInput(2, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
+        Native.INPUT[] inputs = [.. MenuMask(), Native.Key((ushort)vk, true, HotkeyMonitor.Marker, extended: vk == 0xA5)];
+        Native.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
     }
 }
 

@@ -29,8 +29,6 @@ internal sealed class HotkeyMonitor : IDisposable
     Native.HookProc? proc;   // kept alive while the hook exists
     bool held, editHeld;
     readonly ManualResetEventSlim started = new();
-    readonly AutoResetEvent defuse = new(false);
-    bool stopping;
 
     public bool IsRunning => hook != IntPtr.Zero;
 
@@ -45,8 +43,6 @@ internal sealed class HotkeyMonitor : IDisposable
         if (thread != null) return IsRunning;
         thread = new Thread(Run) { IsBackground = true, Name = "Cadabra keyboard hook" };
         thread.Start();
-        new Thread(() => { while (defuse.WaitOne() && !stopping) TextInjector.DefuseAlt(); })
-            { IsBackground = true, Name = "Cadabra Alt", Priority = ThreadPriority.AboveNormal }.Start();
         started.Wait(TimeSpan.FromSeconds(5));
         return IsRunning;
     }
@@ -66,8 +62,6 @@ internal sealed class HotkeyMonitor : IDisposable
     public void Dispose()
     {
         if (thread == null) return;
-        stopping = true;
-        defuse.Set();
         Native.PostThreadMessage(threadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         thread.Join(1000);
         thread = null;
@@ -101,22 +95,22 @@ internal sealed class HotkeyMonitor : IDisposable
     /// A press and a release of one of Cadabra's keys. The repeats Windows sends while it is held are
     /// swallowed: what Cadabra types meanwhile lets go of the modifier first (Alt+Backspace would undo,
     /// Ctrl+Backspace take a word), and a repeat would put it down again.
+    ///
+    /// Alt pressed and released on its own opens the app's menu, which then eats the next key (a backspace
+    /// of the live text, say). So an Alt release is swallowed and sent again after a harmless key, in one
+    /// go. (Sending that key alongside the press didn't work: from inside the hook, or from another thread
+    /// right after it, it could still overtake the press.)
     /// </summary>
     bool Track(int vk, ref bool isHeld, bool down, bool up, Action? onDown, Action? onUp)
     {
         if (down && isHeld) return true;
-        if (down)
-        {
-            isHeld = true;
-            // Alt pressed and released on its own opens the app's menu, which then eats the next key (a
-            // backspace of the live text, say). The harmless key that makes it a chord must come after this
-            // press and before its release: sent from inside the hook it can overtake the press, and from the
-            // UI thread it was late whenever that thread was busy, so a thread of its own sends it.
-            if (vk is 0xA4 or 0xA5) defuse.Set();
-            Post(onDown);
-        }
-        else if (up && isHeld) { isHeld = false; Post(onUp); }
-        return false;
+        if (down) { isHeld = true; Post(onDown); return false; }
+        if (!up || !isHeld) return false;
+        isHeld = false;
+        Post(onUp);
+        if (vk is not (0xA4 or 0xA5)) return false;
+        TextInjector.ReleaseAlt(vk);
+        return true;
     }
 
     void Post(Action? action)
