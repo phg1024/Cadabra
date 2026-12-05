@@ -18,9 +18,6 @@ struct Microphone: Identifiable, Hashable {
 }
 
 enum Microphones {
-    /// The last default input that wasn't a Bluetooth headset: what the user normally records with.
-    private static let lastWiredKey = "lastWiredMicrophone"
-
     static func all() -> [Microphone] {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -40,10 +37,10 @@ enum Microphones {
         return microphone(id)
     }
 
-    /// The device to record from. `uid` empty means automatic: the system's default input, except that a
-    /// Bluetooth headset's microphone is passed over. Opening it switches the headset from music to call
-    /// mode, which takes seconds before the first sample arrives and makes everything it plays sound
-    /// muffled. Nil: let the system pick.
+    /// The device to record from. `uid` empty means automatic: the system's default input, AirPods included
+    /// while they are in (macOS makes them the input when they connect). Opening a headset's microphone
+    /// switches it to call mode, which can take seconds (AudioRecorder opens it in the background and the
+    /// bar waits for it) and muffles what it plays while recording. Nil: let the system pick.
     static func choose(uid: String) -> Microphone? {
         let pick = pick(uid: uid)
         log.notice("recording from \(pick?.name ?? "the default input", privacy: .public)")
@@ -51,23 +48,8 @@ enum Microphones {
     }
 
     private static func pick(uid: String) -> Microphone? {
-        let all = all()
-        if !uid.isEmpty, let chosen = all.first(where: { $0.uid == uid }) { return chosen }
-        guard let current = defaultInput() else { return nil }
-        if !current.isBluetooth {
-            UserDefaults.standard.set(current.uid, forKey: lastWiredKey)
-            return current
-        }
-        let others = all.filter { !$0.isBluetooth && !$0.isVirtual }
-        let lastWired = UserDefaults.standard.string(forKey: lastWiredKey)
-        return others.first { $0.uid == lastWired } ?? others.first(where: \.isBuiltIn) ?? others.first ?? current
-    }
-
-    /// Remembers what the user normally records with, while no headset is connected.
-    static func noteDefault() {
-        if let current = defaultInput(), !current.isBluetooth {
-            UserDefaults.standard.set(current.uid, forKey: lastWiredKey)
-        }
+        if !uid.isEmpty, let chosen = all().first(where: { $0.uid == uid }) { return chosen }
+        return defaultInput()
     }
 
     private static func microphone(_ id: AudioDeviceID) -> Microphone? {

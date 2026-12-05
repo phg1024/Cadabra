@@ -126,7 +126,7 @@ private struct GeneralSettings: View {
 
             Section {
                 Picker(t("麦克风", "Microphone"), selection: $prefs.microphone) {
-                    Text(t("自动（不用蓝牙耳机的麦克风）", "Automatic (not a Bluetooth headset’s)")).tag("")
+                    Text(t("自动（跟随系统，包括 AirPods）", "Automatic (follows the system, AirPods too)")).tag("")
                     let microphones = Microphones.all().filter { !$0.isVirtual }
                     ForEach(microphones) { Text($0.name).tag($0.uid) }
                     if !prefs.microphone.isEmpty, !microphones.contains(where: { $0.uid == prefs.microphone }) {
@@ -140,7 +140,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text(t("识别", "Recognition"))
             } footer: {
-                Text(t("麦克风选「自动」时，戴着 AirPods 之类的蓝牙耳机也用电脑或摄像头的麦克风录音：用耳机的麦克风要先把耳机切到通话模式，开始录音会慢好几秒，耳机里的声音也会变闷。SenseVoice 会自己判断说的是哪种语言，语言提示多数时候选「自动」就好。常用的名字和术语在「词汇」页里填。", "With the microphone on Automatic, a Bluetooth headset such as AirPods only plays sound and the Mac’s or camera’s microphone records: using the headset’s microphone switches it to call mode, which delays the start by seconds and muffles what it plays. SenseVoice detects the language by itself; Auto is right most of the time. Names and terms you often say go in the Vocabulary tab."))
+                Text(t("麦克风选「自动」时跟着系统走：戴上 AirPods 就用 AirPods 的麦克风。耳机要先切到通话模式，第一次可能要等几秒，录音条出现「正在听」再说话；录音时耳机里的声音会变闷。SenseVoice 会自己判断说的是哪种语言，语言提示多数时候选「自动」就好。常用的名字和术语在「词汇」页里填。", "With the microphone on Automatic, Cadabra follows the system: with AirPods in, it records with their microphone. They switch to call mode first, which can take a few seconds the first time; start talking when the bar shows it is listening. While recording, what they play sounds muffled. SenseVoice detects the language by itself; Auto is right most of the time. Names and terms you often say go in the Vocabulary tab."))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)

@@ -54,6 +54,10 @@ final class AppModel: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var pollTimer: Timer?
     private var feedback: DispatchWorkItem?
+    /// The microphone has sent sound for this recording.
+    private var micLive = false
+    /// The start sound and the bar are waiting only for the microphone.
+    private var feedbackDue = false
     /// Which press starts, finishes, latches or drops a recording. `isRecording`, `latched` and `mode` mirror it.
     private var keys = KeyMachine()
     /// Sends `.armed` to `keys` (`KeyMachine.armDelay` after the press).
@@ -88,7 +92,6 @@ final class AppModel: ObservableObject {
         _ = LearnedFixes.shared   // loads (and cleans up) now rather than in the middle of the first dictation
         loadModel()
         recorder.onLevel = { [weak self] level in self?.push(level: level) }
-        Microphones.noteDefault()
 
         hotkeys.onDown = { [weak self] in MainActor.assumeIsolated { self?.hotkeyDown() } }
         hotkeys.onUp = { [weak self] in MainActor.assumeIsolated { self?.hotkeyUp() } }
@@ -293,11 +296,12 @@ final class AppModel: ObservableObject {
             hud.flash(.message(t("需要麦克风权限", "Microphone access needed"), symbol: "mic.slash"))
             return false
         }
-        do {
-            try recorder.start(device: Microphones.choose(uid: prefs.microphone)?.device)
-        } catch {
-            hud.flash(.message(error.localizedDescription, symbol: "mic.slash"))
-            return false
+        micLive = false
+        recorder.start(device: Microphones.choose(uid: prefs.microphone)?.device) { [weak self] error in
+            guard let self, let error, self.isRecording else { return }
+            // The microphone didn't open: drop the recording quietly and say why.
+            self.cancel(silently: true)
+            self.hud.flash(.message(error.localizedDescription, symbol: "mic.slash"))
         }
         EditWatcher.shared.finish()
         if prefs.correction { Corrector.shared.wake() }
@@ -314,15 +318,28 @@ final class AppModel: ObservableObject {
             }
         }
         levels = Array(repeating: 0, count: Self.levelCount)
-        // Sound and HUD wait a moment, so a ⌥E typed with the dictation key shows nothing at all.
+        // Sound and HUD wait a moment, so a ⌥E typed with the dictation key shows nothing at all, and for
+        // the microphone: AirPods take a while to switch to call mode, and words said before that are lost.
+        feedbackDue = false
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isRecording else { return }
-            if self.prefs.sounds { Sounds.start() }
-            if mode != .agent { self.hud.show(.recording) }   // the agent's panel shows it instead
+            self.feedbackDue = true
+            if self.micLive {
+                self.listening()
+            } else if mode != .agent {
+                self.hud.show(.thinking(t("正在打开麦克风…", "Opening the microphone…")))
+            }
         }
         feedback = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         return true
+    }
+
+    /// The microphone is live and the press wasn't a shortcut: the start sound and the bar.
+    private func listening() {
+        feedbackDue = false
+        if prefs.sounds { Sounds.start() }
+        if mode != .agent { hud.show(.recording) }   // the agent's panel shows it instead
     }
 
     /// `keys` has just stopped: recognize the recording and deliver it. `mode` and the like still say what it was.
@@ -445,11 +462,17 @@ final class AppModel: ObservableObject {
         liveText = ""
         feedback?.cancel()
         feedback = nil
+        feedbackDue = false
+        micLive = false
         return recorder.stop()
     }
 
     private func push(level: Float) {
         guard isRecording else { return }
+        if !micLive {
+            micLive = true
+            if feedbackDue { listening() }
+        }
         if mode == .agent { PluginHost.shared.level(level) }
         levels.removeFirst()
         levels.append(level)

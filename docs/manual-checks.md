@@ -24,9 +24,11 @@ tests. Add a case there when the rules change. What's left for a person is wheth
 ## Microphones (Microphones, AudioRecorder)
 
 - [ ] `Cadabra --microphones` lists the inputs and marks the one Automatic picks.
-- [ ] With AirPods connected and Automatic: recording starts at once (`--record 3 out.wav` prints
-      "opened in" well under a second) and music in the AirPods doesn't turn muffled.
-- [ ] AirPods picked explicitly: it records from them (after the switch to call mode).
+- [ ] With AirPods in and Automatic: it records from the AirPods. The first time after music, the bar says
+      it is opening the microphone (the switch to call mode, measured up to 8 s), then shows it is
+      listening; the keyboard stays responsive meanwhile, and esc or a release during the wait cancels or
+      finishes cleanly.
+- [ ] A specific microphone picked: it records from that one, AirPods in or not.
 - [ ] The picked microphone unplugged: it records from another one.
 - [ ] The waveform moves about ten bars a second and follows your voice.
 - [ ] "Typed into the field" (default): in TextEdit, Slack, Terminal and Vim's insert mode the words

@@ -190,7 +190,7 @@ final class Preferences: ObservableObject {
     @Published var agentPlugin: String { didSet { defaults.set(agentPlugin, forKey: "agentPlugin") } }
     @Published var trigger: TriggerMode { didSet { defaults.set(trigger.rawValue, forKey: "trigger") } }
     @Published var language: Language { didSet { defaults.set(language.rawValue, forKey: "language") } }
-    /// An input device's UID, or empty for automatic (the default input, but not a Bluetooth headset's).
+    /// An input device's UID, or empty for automatic (the system's default input, AirPods included).
     @Published var microphone: String { didSet { defaults.set(microphone, forKey: "microphone") } }
     /// Names and terms the user says often, for the corrector.
     @Published var vocabulary: String { didSet { defaults.set(vocabulary, forKey: "vocabulary") } }

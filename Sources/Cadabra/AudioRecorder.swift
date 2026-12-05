@@ -10,10 +10,65 @@ enum RecorderError: LocalizedError {
 /// samples for SenseVoice. Talks to the device through its own AUHAL unit rather than AVAudioEngine: the
 /// engine's input node first opens the system default input, and when that is a Bluetooth headset it
 /// switches the headset to call mode (seconds) even if another device is picked right after.
+///
+/// Opening a Bluetooth headset's microphone (AirPods) switches it to call mode first, and the device only
+/// opens once that is done: measured up to 8 seconds. So the app opens it on a queue of its own
+/// (`start(device:opened:)`) and the main thread, with the hotkey's event tap, never waits for it.
 final class AudioRecorder: @unchecked Sendable {
     /// Called on the main queue every 0.1 s of audio with a 0...1 loudness value (the waveform's pace).
+    /// The first call is the sign that the microphone is live.
     var onLevel: ((Float) -> Void)?
 
+    /// Opens and closes devices, one after another.
+    private let control = DispatchQueue(label: "com.peihongguo.Cadabra.recorder.control")
+    private let lock = NSLock()
+    private var session: Session?
+
+    /// Opens the device now, waiting for it (the command line).
+    func start(device: AudioDeviceID? = nil) throws {
+        let session = Session(owner: self)
+        lock.withLock { self.session = session }
+        try session.open(device)
+    }
+
+    /// Opens the device in the background; recording counts from now. `opened` comes on the main queue with
+    /// nil or what went wrong, unless `stop()` came first.
+    func start(device: AudioDeviceID?, opened: @escaping @MainActor (Error?) -> Void) {
+        let session = Session(owner: self)
+        lock.withLock { self.session = session }
+        control.async {
+            let failure: Error?
+            do { try session.open(device); failure = nil } catch { failure = error }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if !session.isStopped { opened(failure) }
+                }
+            }
+        }
+    }
+
+    /// The last `seconds` of what has been recorded so far (16 kHz), while recording goes on.
+    func recent(seconds: Double) -> [Float] {
+        lock.withLock { session }?.recent(seconds: seconds) ?? []
+    }
+
+    /// Stops capturing and returns everything recorded since start(). Never waits for a device still opening:
+    /// it is closed once it is open.
+    func stop() -> [Float] {
+        guard let session = lock.withLock({ () -> Session? in defer { self.session = nil }; return self.session }) else { return [] }
+        let samples = session.finish()
+        control.async { session.close() }
+        return samples
+    }
+
+    fileprivate func level(_ value: Float) {
+        DispatchQueue.main.async { [weak self] in self?.onLevel?(value) }
+    }
+}
+
+/// One recording: its audio unit and what came out of it.
+private final class Session: @unchecked Sendable {
+    private weak var owner: AudioRecorder?
     private var unit: AudioUnit?
     private var buffer: AVAudioPCMBuffer?
     /// Both used on the queue only.
@@ -23,8 +78,14 @@ final class AudioRecorder: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.peihongguo.Cadabra.recorder")
     private let lock = NSLock()
     private var samples: [Float] = []
+    private var stopped = false
 
-    func start(device: AudioDeviceID? = nil) throws {
+    init(owner: AudioRecorder) { self.owner = owner }
+
+    var isStopped: Bool { lock.withLock { stopped } }
+
+    /// On the control queue (or the command line's thread).
+    func open(_ device: AudioDeviceID?) throws {
         guard let device = device ?? Microphones.defaultInput()?.device else { throw RecorderError.noInput }
         var description = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput,
                                                     componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
@@ -53,9 +114,8 @@ final class AudioRecorder: @unchecked Sendable {
             throw RecorderError.noInput
         }
         let callback = AURenderCallbackStruct(inputProc: { refCon, flags, time, bus, frames, _ in
-            Unmanaged<AudioRecorder>.fromOpaque(refCon).takeUnretainedValue().render(flags, time, bus, frames)
+            Unmanaged<Session>.fromOpaque(refCon).takeUnretainedValue().render(flags, time, bus, frames)
         }, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
-        lock.withLock { samples.removeAll(keepingCapacity: true) }
         queue.sync {
             self.resampler = resampler
             meter = LevelMeter(sampleRate: format.sampleRate)
@@ -72,23 +132,30 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    /// The last `seconds` of what has been recorded so far (16 kHz), while recording goes on.
     func recent(seconds: Double) -> [Float] {
         let count = Int(seconds * Double(ASREngine.sampleRate))
         return lock.withLock { Array(samples.suffix(count)) }
     }
 
-    /// Stops capturing and returns everything recorded since start().
-    func stop() -> [Float] {
+    /// Everything recorded, including chunks still being converted; nothing is added after this.
+    func finish() -> [Float] {
+        queue.sync {}
+        return lock.withLock {
+            stopped = true
+            return samples
+        }
+    }
+
+    /// On the control queue, after `open`.
+    func close() {
         if let unit {
             AudioOutputUnitStop(unit)
             AudioUnitUninitialize(unit)
             AudioComponentInstanceDispose(unit)
         }
         unit = nil
-        queue.sync { resampler = nil }   // after what was already captured
+        queue.sync { resampler = nil }
         buffer = nil
-        return lock.withLock { samples }
     }
 
     /// On the audio thread: pulls the new frames and hands a copy to the queue.
@@ -101,16 +168,15 @@ final class AudioRecorder: @unchecked Sendable {
         let status = AudioUnitRender(unit, flags, time, bus, frames, list)
         guard status == noErr, let data = buffer.floatChannelData?[0] else { return status }
         let chunk = Array(UnsafeBufferPointer(start: data, count: Int(frames)))
-        queue.async { [weak self] in self?.process(chunk) }
+        queue.async { [self] in process(chunk) }
         return noErr
     }
 
     private func process(_ chunk: [Float]) {
-        for level in meter.add(chunk) {
-            DispatchQueue.main.async { [weak self] in self?.onLevel?(level) }
-        }
+        guard !isStopped else { return }
+        for level in meter.add(chunk) { owner?.level(level) }
         guard let converted = resampler?.convert(chunk), !converted.isEmpty else { return }
-        lock.withLock { samples.append(contentsOf: converted) }
+        lock.withLock { if !stopped { samples.append(contentsOf: converted) } }
     }
 }
 
