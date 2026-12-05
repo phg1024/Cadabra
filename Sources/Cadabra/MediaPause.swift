@@ -144,7 +144,7 @@ enum MediaPause {
         }
     }
 
-    private static func defaultOutput() -> AudioDeviceID? {
+    static func defaultOutput() -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var device = AudioDeviceID(0)
@@ -164,7 +164,7 @@ enum MediaPause {
     }
 
     /// A Bluetooth headset in call mode: its rate drops to 16 or 24 kHz there, and is 44.1 or 48 kHz for music.
-    private static func inCallMode(_ device: AudioDeviceID) -> Bool {
+    nonisolated static func inCallMode(_ device: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var transport: UInt32 = 0

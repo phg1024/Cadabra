@@ -6,6 +6,10 @@ private let log = Logger(subsystem: "com.peihongguo.Cadabra", category: "audio")
 /// Turns the speakers or headphones down while recording, so music in AirPods doesn't drown out what you
 /// say, and back up afterwards. Works on the default output device's own volume (the one in the menu bar):
 /// macOS has no per-app volume. Put back only if nobody changed it meanwhile.
+///
+/// Never for a headset in call mode (AirPods recording with their own microphone): there the volume can't be
+/// read back, so it couldn't be put back, yet setting it carried over to music mode, and the AirPods' volume
+/// went down a bit more with every dictation. Music and Spotify are paused then anyway (`MediaPause`).
 @MainActor
 enum Ducking {
     /// What's left of the volume while recording.
@@ -16,7 +20,7 @@ enum Ducking {
     static var isActive: Bool { saved != nil }
 
     static func begin() {
-        guard saved == nil, let device = defaultOutput() else { return }
+        guard saved == nil, let device = defaultOutput(), !MediaPause.inCallMode(device) else { return }
         // The main element on most devices; left and right (1, 2) on AirPods and some others.
         var volumes: [UInt32: Float32] = [:]
         for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] where settable(device, element) {
