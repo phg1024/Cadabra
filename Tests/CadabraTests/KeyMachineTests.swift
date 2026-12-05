@@ -58,6 +58,7 @@ struct KeyMachineTests {
         switch action {
         case .none: "none"
         case .arm: "arm"
+        case .disarm: "disarm"
         case .start(let mode, let latched): "start \(mode.rawValue)" + (latched ? " latched" : "")
         case .stop(let missed): missed ? "stop missed release" : "stop"
         case .cancel(let silently): silently ? "cancel silently" : "cancel"

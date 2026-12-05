@@ -9,9 +9,9 @@ enum DictationMode: String { case dictate, rewrite, agent }
 /// Time comes in from outside, so the rules can be tested without a keyboard: the cases are in
 /// Tests/key-sequences.json, shared with the Windows version.
 ///
-///     idle ──down──▶ arming ──armed (0.12 s later)──▶ recording, held
+///     idle ──down──▶ arming (the microphone opens) ──armed (0.12 s later)──▶ recording, held
 ///                      │ up before that: a tap ──────▶ recording, latched (not with push to talk)
-///                      │ chord or esc ───────────────▶ idle
+///                      │ chord or esc ───────────────▶ idle (disarm: the microphone closes, nothing kept)
 ///     recording, held ──up──▶ stop (held long enough, or push to talk)
 ///                          ──▶ latched (a short press with Adaptive; always with Press to start / stop)
 ///     recording ──down again──▶ stop      ──chord within 0.5 s of the press──▶ dropped silently
@@ -55,8 +55,10 @@ struct KeyMachine: Equatable {
 
     enum Action: Equatable {
         case none
-        /// Send `.armed` after `armDelay`.
+        /// Open the microphone now, so the first word is kept, and send `.armed` after `armDelay`.
         case arm
+        /// The press wasn't for dictation (a shortcut, esc): close the microphone, drop what it heard.
+        case disarm
         case start(DictationMode, latched: Bool)
         /// `missedRelease`: pressed again while it still looked held, so its release never came.
         case stop(missedRelease: Bool)
@@ -89,12 +91,12 @@ struct KeyMachine: Equatable {
             return .start(mode, latched: armedTrigger == .toggle)
         case (.arming(let mode, let armedTrigger, _), .up(let released)) where released == mode:
             // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-            guard armedTrigger != .pushToTalk else { phase = .idle; return .none }
+            guard armedTrigger != .pushToTalk else { phase = .idle; return .disarm }
             phase = .recording(Recording(mode: mode, latched: true, held: false, pressedAt: now))
             return .start(mode, latched: true)
         case (.arming, .chord), (.arming, .cancel), (.arming, .startFailed):
             phase = .idle
-            return .none
+            return .disarm
         case (.idle, .toggle), (.arming, .toggle):
             phase = .recording(Recording(mode: .dictate, latched: true, held: false, pressedAt: now))
             return .start(.dictate, latched: true)

@@ -69,6 +69,7 @@ public class KeyMachineTests
     {
         KeyMachine.ActionKind.None => "none",
         KeyMachine.ActionKind.Arm => "arm",
+        KeyMachine.ActionKind.Disarm => "disarm",
         KeyMachine.ActionKind.Start => $"start {Name(a.Mode)}" + (a.Latched ? " latched" : ""),
         KeyMachine.ActionKind.Stop => a.MissedRelease ? "stop missed release" : "stop",
         KeyMachine.ActionKind.Cancel => a.Silently ? "cancel silently" : "cancel",

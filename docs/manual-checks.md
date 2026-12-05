@@ -29,9 +29,16 @@ tests. Add a case there when the rules change. What's left for a person is wheth
       listening; the keyboard stays responsive meanwhile, and esc or a release during the wait cancels or
       finishes cleanly.
 - [ ] A specific microphone picked: it records from that one, AirPods in or not.
-- [ ] Music playing: it turns quiet as soon as the recording starts and comes back to the same volume
-      after it, whether finished, cancelled with esc or dropped as a shortcut. Turning the volume
-      up or down while recording keeps the user's choice.
+- [ ] Music (or Spotify) playing: it pauses as soon as the recording starts and plays again after it,
+      whether finished, cancelled with esc or dropped as a shortcut. Paused before: it stays paused.
+      Not running: it isn't started. The first time, macOS asks to allow controlling it.
+- [ ] With AirPods: after the release the music starts at once but barely audible, stays that way while
+      the AirPods switch back from call mode (about 4 s, with a short dropout), then rises to the player's
+      own volume in about 1.5 s. Pressing again during that: back to full volume, then paused.
+- [ ] Pressing right after the key down (speaking at once): the first word is in the text (the microphone
+      opens at the press; a shortcut closes it again).
+- [ ] Other sound through speakers or headphones in music mode: turned down while recording and back to
+      the same volume after. (AirPods in call mode can't be turned down by apps.)
 - [ ] The picked microphone unplugged: it records from another one.
 - [ ] The waveform moves about ten bars a second and follows your voice.
 - [ ] "Typed into the field" (default): in TextEdit, Slack, Terminal and Vim's insert mode the words

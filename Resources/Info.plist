@@ -17,6 +17,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Cadabra sends what you say to the address set for the agent key, after you confirm it.</string>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <key>NSAppleEventsUsageDescription</key><string>Cadabra pauses Music or Spotify while you dictate and plays it again when you finish.</string>
     <key>NSMicrophoneUsageDescription</key><string>Cadabra records what you say and turns it into text on this Mac. Audio never leaves this Mac.</string>
 </dict>
 </plist>

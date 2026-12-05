@@ -1,5 +1,5 @@
 {
-  "about": "Key sequences and what the dictation keys should do, checked against KeyMachine by the Mac tests (KeyMachineTests.swift) and the Windows ones (KeyMachineTests.cs). t: seconds since the first event. Events: down/up [mode], chord, armed, toggle, finish, cancel [silently], start failed, mic live. Phases: idle, arming <mode>, recording <mode> [held] [latched] [live].",
+  "about": "Key sequences and what the dictation keys should do, checked against KeyMachine by the Mac tests (KeyMachineTests.swift) and the Windows ones (KeyMachineTests.cs). t: seconds since the first event. Actions: arm opens the microphone, disarm closes it and drops what it heard. Events: down/up [mode], chord, armed, toggle, finish, cancel [silently], start failed, mic live. Phases: idle, arming <mode>, recording <mode> [held] [latched] [live].",
   "cases": [
     {
       "name": "Adaptive: hold to talk, release to finish",
@@ -37,7 +37,7 @@
       "trigger": "pushToTalk",
       "steps": [
         { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
-        { "t": 0.05, "event": "up", "action": "none", "phase": "idle" },
+        { "t": 0.05, "event": "up", "action": "disarm", "phase": "idle" },
         { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
       ]
     },
@@ -70,11 +70,11 @@
       ]
     },
     {
-      "name": "A shortcut (Option-E) before the microphone opens: nothing happens",
+      "name": "A shortcut (Option-E) right after the press: the microphone closes again, nothing happens",
       "trigger": "auto",
       "steps": [
         { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
-        { "t": 0.05, "event": "chord", "action": "none", "phase": "idle" },
+        { "t": 0.05, "event": "chord", "action": "disarm", "phase": "idle" },
         { "t": 0.1, "event": "up", "action": "none", "phase": "idle" },
         { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
       ]
@@ -132,7 +132,7 @@
       "trigger": "auto",
       "steps": [
         { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
-        { "t": 0.05, "event": "cancel", "action": "none", "phase": "idle" },
+        { "t": 0.05, "event": "cancel", "action": "disarm", "phase": "idle" },
         { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
       ]
     },

@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var pollTimer: Timer?
     private var feedback: DispatchWorkItem?
+    /// The recorder is running: from the press (`.arm`) or from the start of a recording.
+    private var micOpen = false
     /// The start sound and the bar are waiting only for the microphone.
     private var feedbackDue = false
     /// Which press starts, finishes, latches or drops a recording. `isRecording`, `latched` and `mode` mirror it.
@@ -135,6 +137,7 @@ final class AppModel: ObservableObject {
 
     func shutDown() {
         Ducking.end()
+        MediaPause.shutDown()
         EditWatcher.shared.finish()
         Storage.flush()
         Corrector.shared.shutDown()   // ggml's Metal device crashes in its exit-time cleanup otherwise
@@ -211,6 +214,8 @@ final class AppModel: ObservableObject {
         // Music is down exactly while a recording is live. Back up before the microphone closes: AirPods in call
         // mode have a volume of their own, and that's the one that was turned down.
         if wasLive, keys.recording?.live != true { Ducking.end() }
+        // Music and Spotify are paused exactly while recording.
+        if keys.isRecording, prefs.lowerVolume { MediaPause.begin() }
         switch action {
         case .none, .latch:
             break
@@ -218,9 +223,12 @@ final class AppModel: ObservableObject {
             if prefs.lowerVolume { Ducking.begin() }
             if feedbackDue { listening() }
         case .arm:
+            openMicrophone()
             let work = DispatchWorkItem { [weak self] in self?.send(.armed) }
             armTimer = work
             DispatchQueue.main.asyncAfter(deadline: .now() + KeyMachine.armDelay, execute: work)
+        case .disarm:
+            closeMicrophone()
         case .start(let mode, _):
             if !start(mode: mode) { _ = keys.handle(.startFailed, trigger: prefs.trigger, at: Date()) }
         case .stop(let missedRelease):
@@ -229,6 +237,7 @@ final class AppModel: ObservableObject {
         case .cancel(let silently):
             abort(silently: silently)
         }
+        if !keys.isRecording { MediaPause.end() }   // after the actions: a microphone that didn't open ends it too
         mirror()
         return action
     }
@@ -295,19 +304,14 @@ final class AppModel: ObservableObject {
     /// Finishes the recording, if there is one.
     func stop() { send(.finish) }
 
-    /// Opens the microphone (`keys` is already recording); false if it couldn't.
+    /// Begins the recording (`keys` is already recording). The microphone is usually open since the press; false without permission.
     private func start(mode: Mode) -> Bool {
         guard micStatus == .authorized else {
             requestMicrophone()
             hud.flash(.message(t("需要麦克风权限", "Microphone access needed"), symbol: "mic.slash"))
             return false
         }
-        recorder.start(device: Microphones.choose(uid: prefs.microphone)?.device) { [weak self] error in
-            guard let self, let error, self.isRecording else { return }
-            // The microphone didn't open: drop the recording quietly and say why.
-            self.cancel(silently: true)
-            self.hud.flash(.message(error.localizedDescription, symbol: "mic.slash"))
-        }
+        if !micOpen { openMicrophone() }
         EditWatcher.shared.finish()
         if prefs.correction { Corrector.shared.wake() }
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
@@ -338,6 +342,25 @@ final class AppModel: ObservableObject {
         feedback = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         return true
+    }
+
+    /// Opens the microphone, in the background (AirPods can take seconds); what it hears from now on is kept
+    /// if the press turns out to be for dictation. A press that was a shortcut closes it again (`.disarm`).
+    private func openMicrophone() {
+        guard micStatus == .authorized, !micOpen else { return }
+        micOpen = true
+        recorder.start(device: Microphones.choose(uid: prefs.microphone)?.device) { [weak self] error in
+            guard let self, let error else { return }
+            // The microphone didn't open: drop the press or the recording quietly and say why.
+            self.send(.cancel(silently: true))
+            self.hud.flash(.message(error.localizedDescription, symbol: "mic.slash"))
+        }
+    }
+
+    private func closeMicrophone() {
+        guard micOpen else { return }
+        micOpen = false
+        _ = recorder.stop()
     }
 
     /// The microphone is live and the press wasn't a shortcut: the start sound and the bar.
@@ -468,6 +491,7 @@ final class AppModel: ObservableObject {
         feedback?.cancel()
         feedback = nil
         feedbackDue = false
+        micOpen = false
         return recorder.stop()
     }
 

@@ -30,17 +30,35 @@ enum Ducking {
             if setVolume(device, element, low) { lowered[element] = volume(device, element) ?? low }
         }
         saved = Saved(device: device, volumes: volumes, lowered: lowered)
-        log.notice("output turned down to \(Int(level * 100), privacy: .public)% while recording")
+        log.notice("output \(device, privacy: .public) (\(rate(device), privacy: .public) Hz) turned down while recording: \(describe(volumes), privacy: .public) → \(describe(lowered), privacy: .public)")
     }
 
     static func end() {
         guard let saved else { return }
         self.saved = nil
+        var now: [UInt32: Float32] = [:]
         for (element, value) in saved.volumes {
+            now[element] = volume(saved.device, element)
             // The user turned it up or down meanwhile: theirs stays.
-            if let now = volume(saved.device, element), let lowered = saved.lowered[element], abs(now - lowered) > 0.02 { continue }
+            if let current = now[element], let lowered = saved.lowered[element], abs(current - lowered) > 0.02 { continue }
             _ = setVolume(saved.device, element, value)
         }
+        log.notice("output \(saved.device, privacy: .public) back up: was \(describe(now), privacy: .public), now \(describe(saved.volumes.keys.reduce(into: [:]) { $0[$1] = volume(saved.device, $1) }), privacy: .public); default output \(defaultOutput().map { "\($0) (\(rate($0)) Hz)" } ?? "none", privacy: .public)")
+    }
+
+    private static func describe(_ volumes: [UInt32: Float32?]) -> String {
+        volumes.keys.sorted().map { "\($0):\(volumes[$0]??.formatted(.number.precision(.fractionLength(3))) ?? "?")" }.joined(separator: " ")
+    }
+
+    private static func describe(_ volumes: [UInt32: Float32]) -> String { describe(volumes.mapValues { Optional($0) }) }
+
+    private static func rate(_ device: AudioDeviceID) -> Int {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var rate = Float64(0)
+        var size = UInt32(MemoryLayout<Float64>.size)
+        AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate)
+        return Int(rate)
     }
 
     private static func address(_ element: UInt32) -> AudioObjectPropertyAddress {

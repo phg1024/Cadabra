@@ -62,8 +62,10 @@ public sealed class KeyMachine
     public enum ActionKind
     {
         None,
-        /// <summary>Send Armed after ArmDelay.</summary>
+        /// <summary>Open the microphone now (the Mac does), and send Armed after ArmDelay.</summary>
         Arm,
+        /// <summary>The press wasn't for dictation (a shortcut, esc): close the microphone, drop what it heard.</summary>
+        Disarm,
         Start,
         Stop,
         Cancel,
@@ -111,12 +113,12 @@ public sealed class KeyMachine
             }
             case (PhaseKind.Arming, EventKind.Up) when e.Mode == s.Mode:
                 // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-                if (s.Trigger == TriggerMode.PushToTalk) { State = Phase.Idle; return Action.None; }
+                if (s.Trigger == TriggerMode.PushToTalk) { State = Phase.Idle; return new(ActionKind.Disarm); }
                 State = new(PhaseKind.Recording, s.Mode, Latched: true, PressedAt: now);
                 return new(ActionKind.Start, s.Mode, Latched: true);
             case (PhaseKind.Arming, EventKind.Chord or EventKind.Cancel or EventKind.CancelSilently or EventKind.StartFailed):
                 State = Phase.Idle;
-                return Action.None;
+                return new(ActionKind.Disarm);
             case (PhaseKind.Idle or PhaseKind.Arming, EventKind.Toggle):
                 State = new(PhaseKind.Recording, DictationMode.Dictate, Latched: true, PressedAt: now);
                 return new(ActionKind.Start, DictationMode.Dictate, Latched: true);
