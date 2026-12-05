@@ -33,8 +33,9 @@ tests. Add a case there when the rules change. What's left for a person is wheth
       whether finished, cancelled with esc or dropped as a shortcut. Paused before: it stays paused.
       Not running: it isn't started. The first time, macOS asks to allow controlling it.
 - [ ] With AirPods: after the release the music starts at once but barely audible, stays that way while
-      the AirPods switch back from call mode (about 4 s, with a short dropout), then rises to the player's
-      own volume in about 1.5 s. Pressing again during that: back to full volume, then paused.
+      the AirPods switch back from call mode (about 2.3 s, then one or two dropouts of 0.3–0.8 s with a
+      0.13 s burst between them), then rises to the player's own volume in 1.5 s once the output has played
+      for 0.4 s without a break. Pressing again during that: back to full volume, then paused.
 - [ ] Pressing right after the key down (speaking at once): the first word is in the text (the microphone
       opens at the press; a shortcut closes it again).
 - [ ] Other sound through speakers or headphones in music mode: turned down while recording and back to

@@ -10,21 +10,22 @@ private let log = Logger(subsystem: "com.peihongguo.Cadabra", category: "audio")
 /// (macOS asks the user once per player), and only those already running: telling one that isn't would
 /// start it. Only a player Cadabra paused is played again.
 ///
-/// It plays again at once, quietly, and comes back to the player's own volume once the headphones are back in
-/// music mode: AirPods stay in call mode for a few seconds after recording (about 2.6 s, then 1.2 s more until
-/// the music device returns, with a short dropout), and both the muffled sound and the dropout happen while
-/// it is still quiet. The players' own volume is used, not the device's, which call mode doesn't let apps change.
+/// It plays again at once, quietly, and comes back to the player's own volume once the headphones play music
+/// steadily again. Measured with AirPods and Music playing (outputs/cadabra-airpods-dropout in the home lab):
+/// call mode lasts about 2.3 s after the microphone closes; then the output stops for 0.5–0.65 s, plays for
+/// about 0.13 s, and stops again for 0.33–0.83 s, and only then plays on: steady 3.2–3.9 s after the close.
+/// So it waits for the output to be in music mode and running for `steady` without a break, which skips the
+/// short burst between the two dropouts, and everything before that happens while it is barely audible.
+/// The players' own volume is used, not the device's, which call mode doesn't let apps change.
 @MainActor
 enum MediaPause {
     static let players = ["com.apple.Music", "com.spotify.client"]
     /// The volume while the headphones are still switching back, as a share of the player's own: from the
     /// first to the second over `maxWait`.
     static let quiet = (from: 0.06, to: 0.1)
-    /// Back up to full once in music mode, after `riseDelay` (the dropout of the switch passes first), over `rise`.
-    static let riseDelay: TimeInterval = 0.4
+    /// Back up to full over this long, once the output has played music without a break for `steady`.
     static let rise: TimeInterval = 1.5
-    /// Music mode is taken as back this long after call mode ended, if the output didn't change over before.
-    static let settle: TimeInterval = 1.5
+    static let steady: TimeInterval = 0.4
     /// Up anyway after this long.
     static let maxWait: TimeInterval = 6
 
@@ -91,32 +92,36 @@ enum MediaPause {
         let began = Date()
         // Not in call mode when the recording ended (the Mac's microphone): nothing to wait for.
         let wasInCall = defaultOutput().map(inCallMode) == true
-        var outOfCall: (at: Date, device: AudioDeviceID?)?
+        var steadySince: Date?
         var rising: (at: Date, from: Double)?
         var share = start
-        fade = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
+        var sent = Int((Double(players.values.max() ?? 0) * start).rounded())
+        fade = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let now = Date()
                 let previous = share
                 if let rising {
-                    let t = max(0, min(1, (now.timeIntervalSince(rising.at) - riseDelay) / rise))
+                    let t = min(1, now.timeIntervalSince(rising.at) / rise)
                     share = rising.from + (1 - rising.from) * t
                 } else {
                     let waited = now.timeIntervalSince(began)
                     share = quiet.from + (quiet.to - quiet.from) * min(1, waited / maxWait)
                     let output = defaultOutput()
-                    if output.map(inCallMode) == true {
-                        outOfCall = nil
-                    } else if outOfCall == nil {
-                        outOfCall = (now, output)
+                    let playing = output.map { !inCallMode($0) && isRunning($0) } ?? false
+                    if !playing {
+                        steadySince = nil
+                    } else if steadySince == nil {
+                        steadySince = now
                     }
-                    let back = !wasInCall || outOfCall.map { output != $0.device || now.timeIntervalSince($0.at) >= settle } == true
+                    let back = !wasInCall || steadySince.map { now.timeIntervalSince($0) >= steady } == true
                     if back || waited >= maxWait {
                         rising = (now, share)
-                        log.notice("music mode after \(Int(waited * 1000), privacy: .public) ms, bringing \(players.keys.sorted().joined(separator: ", "), privacy: .public) back up")
+                        log.notice("playing steadily after \(Int(waited * 1000), privacy: .public) ms, bringing \(players.keys.sorted().joined(separator: ", "), privacy: .public) back up")
                     }
                 }
-                if abs(share - previous) > 0.005 { setVolumes(share) }
+                // Only when a player's volume (whole numbers) actually changes.
+                let loudest = Int((Double(players.values.max() ?? 0) * share).rounded())
+                if share != previous, loudest != sent { sent = loudest; setVolumes(share) }
                 if share >= 1 { fade?.invalidate(); fade = nil; self.fading = [:] }
             }
         }
@@ -147,6 +152,15 @@ enum MediaPause {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
               device != 0 else { return nil }
         return device
+    }
+
+    /// Some app is playing through it right now.
+    private static func isRunning(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var running: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
     }
 
     /// A Bluetooth headset in call mode: its rate drops to 16 or 24 kHz there, and is 44.1 or 48 kHz for music.
