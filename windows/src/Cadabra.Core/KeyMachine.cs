@@ -15,6 +15,7 @@ public enum DictationMode { Dictate, Rewrite }
 /// recording, held ──up──▶ stop (held long enough, or push to talk)
 ///                      ──▶ latched (a short press with Adaptive; always with Press to start / stop)
 /// recording ──down again──▶ stop      ──chord within 0.5 s of the press──▶ dropped silently
+/// recording ──MicLive (the first sound from the microphone)──▶ live (the Mac turns music down)
 /// </code>
 /// </summary>
 public sealed class KeyMachine
@@ -24,10 +25,11 @@ public sealed class KeyMachine
     /// <summary>
     /// Arming: the key is down and the microphone opens shortly, unless the key turns out to be a modifier.
     /// Recording: <paramref name="Latched"/> keeps going after the release (the next press ends it);
-    /// <paramref name="Held"/> means the key that started it is still down.
+    /// <paramref name="Held"/> means the key that started it is still down; <paramref name="Live"/> that the
+    /// microphone has sent sound.
     /// </summary>
     public readonly record struct Phase(PhaseKind Kind, DictationMode Mode = DictationMode.Dictate, TriggerMode Trigger = TriggerMode.Auto,
-                                        bool Latched = false, bool Held = false, DateTime PressedAt = default)
+                                        bool Latched = false, bool Held = false, DateTime PressedAt = default, bool Live = false)
     {
         public static readonly Phase Idle = new(PhaseKind.Idle);
     }
@@ -46,6 +48,8 @@ public sealed class KeyMachine
         Cancel, CancelSilently,
         /// <summary>The microphone didn't open.</summary>
         StartFailed,
+        /// <summary>The first sound from the microphone.</summary>
+        MicLive,
     }
 
     public readonly record struct Event(EventKind Kind, DictationMode Mode = DictationMode.Dictate)
@@ -65,6 +69,8 @@ public sealed class KeyMachine
         Cancel,
         /// <summary>Now latched: the hint changes to "press again to finish".</summary>
         Latch,
+        /// <summary>The microphone is live.</summary>
+        Live,
     }
 
     /// <summary>
@@ -145,6 +151,9 @@ public sealed class KeyMachine
             case (PhaseKind.Recording, EventKind.StartFailed):
                 State = Phase.Idle;
                 return Action.None;
+            case (PhaseKind.Recording, EventKind.MicLive) when !s.Live:
+                State = s with { Live = true };
+                return new(ActionKind.Live);
             default:
                 return Action.None;
         }

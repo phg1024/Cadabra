@@ -49,6 +49,7 @@ struct KeyMachineTests {
         case "cancel": return .cancel(silently: false)
         case "cancel silently": return .cancel(silently: true)
         case "start failed": return .startFailed
+        case "mic live": return .micLive
         default: return nil
         }
     }
@@ -61,6 +62,7 @@ struct KeyMachineTests {
         case .stop(let missed): missed ? "stop missed release" : "stop"
         case .cancel(let silently): silently ? "cancel silently" : "cancel"
         case .latch: "latch"
+        case .live: "live"
         }
     }
 
@@ -68,7 +70,7 @@ struct KeyMachineTests {
         switch phase {
         case .idle: "idle"
         case .arming(let mode, _, _): "arming \(mode.rawValue)"
-        case .recording(let r): "recording \(r.mode.rawValue)" + (r.held ? " held" : "") + (r.latched ? " latched" : "")
+        case .recording(let r): "recording \(r.mode.rawValue)" + (r.held ? " held" : "") + (r.latched ? " latched" : "") + (r.live ? " live" : "")
         }
     }
 }

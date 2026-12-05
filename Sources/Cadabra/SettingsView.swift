@@ -204,6 +204,7 @@ private struct GeneralSettings: View {
 
             Section(t("其他", "Other")) {
                 Toggle(t("提示音", "Sounds"), isOn: $prefs.sounds)
+                Toggle(t("录音时调低音乐和其他声音", "Turn music and other sound down while recording"), isOn: $prefs.lowerVolume)
                 Picker(t("说话时显示文字", "Show the words while you talk"), selection: $prefs.livePreview) {
                     ForEach(LivePreview.allCases) { Text($0.title).tag($0) }
                 }

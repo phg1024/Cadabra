@@ -215,6 +215,8 @@ final class Preferences: ObservableObject {
     @Published var restoreClipboard: Bool { didSet { defaults.set(restoreClipboard, forKey: "restoreClipboard") } }
     @Published var dropTrailingPeriod: Bool { didSet { defaults.set(dropTrailingPeriod, forKey: "dropTrailingPeriod") } }
     @Published var sounds: Bool { didSet { defaults.set(sounds, forKey: "sounds") } }
+    /// Turn the speakers or headphones down while recording (`Ducking`).
+    @Published var lowerVolume: Bool { didSet { defaults.set(lowerVolume, forKey: "lowerVolume") } }
     /// Show the words recognized so far while the user talks: typed into the field, or in the recording bar.
     @Published var livePreview: LivePreview { didSet { defaults.set(livePreview.rawValue, forKey: "livePreviewMode") } }
     /// Put the recording bar next to where the text goes rather than at the bottom of the screen.
@@ -283,6 +285,7 @@ final class Preferences: ObservableObject {
         restoreClipboard = defaults.object(forKey: "restoreClipboard") as? Bool ?? true
         dropTrailingPeriod = defaults.object(forKey: "dropTrailingPeriod") as? Bool ?? false
         sounds = defaults.object(forKey: "sounds") as? Bool ?? true
+        lowerVolume = defaults.object(forKey: "lowerVolume") as? Bool ?? true
         livePreview = LivePreview(rawValue: defaults.string(forKey: "livePreviewMode") ?? "") ?? .field
         barNearText = defaults.object(forKey: "barNearText") as? Bool ?? true
         saveHistory = defaults.object(forKey: "saveHistory") as? Bool ?? true

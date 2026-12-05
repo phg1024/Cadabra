@@ -54,8 +54,6 @@ final class AppModel: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var pollTimer: Timer?
     private var feedback: DispatchWorkItem?
-    /// The microphone has sent sound for this recording.
-    private var micLive = false
     /// The start sound and the bar are waiting only for the microphone.
     private var feedbackDue = false
     /// Which press starts, finishes, latches or drops a recording. `isRecording`, `latched` and `mode` mirror it.
@@ -136,6 +134,7 @@ final class AppModel: ObservableObject {
     }
 
     func shutDown() {
+        Ducking.end()
         EditWatcher.shared.finish()
         Storage.flush()
         Corrector.shared.shutDown()   // ggml's Metal device crashes in its exit-time cleanup otherwise
@@ -206,11 +205,18 @@ final class AppModel: ObservableObject {
     /// Everything that starts, finishes or drops a recording goes through here: `keys` decides, this does it.
     @discardableResult
     private func send(_ event: KeyMachine.Event) -> KeyMachine.Action {
+        let wasLive = keys.recording?.live == true
         let action = keys.handle(event, trigger: prefs.trigger, at: Date())
         if case .arming = keys.phase {} else { armTimer?.cancel(); armTimer = nil }
+        // Music is down exactly while a recording is live. Back up before the microphone closes: AirPods in call
+        // mode have a volume of their own, and that's the one that was turned down.
+        if wasLive, keys.recording?.live != true { Ducking.end() }
         switch action {
         case .none, .latch:
             break
+        case .live:
+            if prefs.lowerVolume { Ducking.begin() }
+            if feedbackDue { listening() }
         case .arm:
             let work = DispatchWorkItem { [weak self] in self?.send(.armed) }
             armTimer = work
@@ -296,7 +302,6 @@ final class AppModel: ObservableObject {
             hud.flash(.message(t("需要麦克风权限", "Microphone access needed"), symbol: "mic.slash"))
             return false
         }
-        micLive = false
         recorder.start(device: Microphones.choose(uid: prefs.microphone)?.device) { [weak self] error in
             guard let self, let error, self.isRecording else { return }
             // The microphone didn't open: drop the recording quietly and say why.
@@ -324,7 +329,7 @@ final class AppModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isRecording else { return }
             self.feedbackDue = true
-            if self.micLive {
+            if self.keys.recording?.live == true {
                 self.listening()
             } else if mode != .agent {
                 self.hud.show(.thinking(t("正在打开麦克风…", "Opening the microphone…")))
@@ -338,7 +343,7 @@ final class AppModel: ObservableObject {
     /// The microphone is live and the press wasn't a shortcut: the start sound and the bar.
     private func listening() {
         feedbackDue = false
-        if prefs.sounds { Sounds.start() }
+        if prefs.sounds { Sounds.start(louder: Ducking.isActive) }
         if mode != .agent { hud.show(.recording) }   // the agent's panel shows it instead
     }
 
@@ -463,16 +468,12 @@ final class AppModel: ObservableObject {
         feedback?.cancel()
         feedback = nil
         feedbackDue = false
-        micLive = false
         return recorder.stop()
     }
 
     private func push(level: Float) {
         guard isRecording else { return }
-        if !micLive {
-            micLive = true
-            if feedbackDue { listening() }
-        }
+        if keys.recording?.live == false { send(.micLive) }
         if mode == .agent { PluginHost.shared.level(level) }
         levels.removeFirst()
         levels.append(level)
@@ -661,13 +662,14 @@ final class AppModel: ObservableObject {
 }
 
 enum Sounds {
-    static func start() { play("Tink") }
+    /// `louder`: the output is turned down (`Ducking`), so it would hardly be heard at the usual level.
+    static func start(louder: Bool = false) { play("Tink", volume: louder ? 1 : 0.35) }
     static func stop() { play("Pop") }
     static func error() { play("Funk") }
 
-    private static func play(_ name: String) {
+    private static func play(_ name: String, volume: Float = 0.35) {
         guard let sound = NSSound(named: NSSound.Name(name))?.copy() as? NSSound else { return }
-        sound.volume = 0.35
+        sound.volume = volume
         sound.play()
     }
 }

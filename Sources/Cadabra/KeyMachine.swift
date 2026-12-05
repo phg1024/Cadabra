@@ -15,6 +15,8 @@ enum DictationMode: String { case dictate, rewrite, agent }
 ///     recording, held ──up──▶ stop (held long enough, or push to talk)
 ///                          ──▶ latched (a short press with Adaptive; always with Press to start / stop)
 ///     recording ──down again──▶ stop      ──chord within 0.5 s of the press──▶ dropped silently
+///     recording ──micLive (the first sound from the microphone)──▶ live: music turned down, the bar shows
+///     leaving recording, however it ends ──▶ music back up (`AppModel.send`)
 struct KeyMachine: Equatable {
     struct Recording: Equatable {
         var mode: DictationMode
@@ -23,6 +25,8 @@ struct KeyMachine: Equatable {
         /// The key that started it is still down.
         var held: Bool
         var pressedAt: Date
+        /// The microphone has sent sound. AirPods take up to seconds to switch to call mode first.
+        var live = false
     }
 
     enum Phase: Equatable {
@@ -45,6 +49,8 @@ struct KeyMachine: Equatable {
         case cancel(silently: Bool)
         /// The microphone didn't open.
         case startFailed
+        /// The first sound from the microphone.
+        case micLive
     }
 
     enum Action: Equatable {
@@ -57,6 +63,8 @@ struct KeyMachine: Equatable {
         case cancel(silently: Bool)
         /// Now latched: the hint changes to "press again to finish".
         case latch
+        /// The microphone is live: turn music down, and the start sound and the bar can come.
+        case live
     }
 
     static let armDelay: TimeInterval = 0.12
@@ -126,6 +134,10 @@ struct KeyMachine: Equatable {
         case (.recording, .startFailed):
             phase = .idle
             return .none
+        case (.recording(var r), .micLive) where !r.live:
+            r.live = true
+            phase = .recording(r)
+            return .live
 
         default:
             return .none

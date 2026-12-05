@@ -1,5 +1,5 @@
 {
-  "about": "Key sequences and what the dictation keys should do, checked against KeyMachine by the Mac tests (KeyMachineTests.swift) and the Windows ones (KeyMachineTests.cs). t: seconds since the first event. Events: down/up [mode], chord, armed, toggle, finish, cancel [silently], start failed. Phases: idle, arming <mode>, recording <mode> [held] [latched].",
+  "about": "Key sequences and what the dictation keys should do, checked against KeyMachine by the Mac tests (KeyMachineTests.swift) and the Windows ones (KeyMachineTests.cs). t: seconds since the first event. Events: down/up [mode], chord, armed, toggle, finish, cancel [silently], start failed, mic live. Phases: idle, arming <mode>, recording <mode> [held] [latched] [live].",
   "cases": [
     {
       "name": "Adaptive: hold to talk, release to finish",
@@ -200,6 +200,38 @@
         { "t": 1, "event": "down", "action": "arm", "phase": "arming dictate" },
         { "t": 1.05, "event": "up", "action": "start dictate latched", "phase": "recording dictate latched" },
         { "t": 300, "event": "finish", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "The microphone comes on once; leaving the recording ends it, however it ends",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.2, "event": "mic live", "action": "live", "phase": "recording dictate held live" },
+        { "t": 0.25, "event": "mic live", "action": "none", "phase": "recording dictate held live" },
+        { "t": 0.3, "event": "up", "action": "latch", "phase": "recording dictate latched live" },
+        { "t": 3, "event": "cancel", "action": "cancel", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "AirPods still switching: the release finishes it before the microphone comes on",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 2, "event": "up", "action": "stop", "phase": "idle" },
+        { "t": 5, "event": "mic live", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "A shortcut right after a live start is still dropped",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.25, "event": "mic live", "action": "live", "phase": "recording dictate held live" },
+        { "t": 0.3, "event": "chord", "action": "cancel silently", "phase": "idle" }
       ]
     },
     {

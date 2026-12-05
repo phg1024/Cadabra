@@ -58,6 +58,7 @@ public class KeyMachineTests
             "cancel" => KeyMachine.EventKind.Cancel,
             "cancel silently" => KeyMachine.EventKind.CancelSilently,
             "start failed" => KeyMachine.EventKind.StartFailed,
+            "mic live" => KeyMachine.EventKind.MicLive,
             _ => throw new InvalidDataException($"unknown event {text}"),
         };
     }
@@ -72,6 +73,7 @@ public class KeyMachineTests
         KeyMachine.ActionKind.Stop => a.MissedRelease ? "stop missed release" : "stop",
         KeyMachine.ActionKind.Cancel => a.Silently ? "cancel silently" : "cancel",
         KeyMachine.ActionKind.Latch => "latch",
+        KeyMachine.ActionKind.Live => "live",
         _ => a.Kind.ToString(),
     };
 
@@ -79,6 +81,6 @@ public class KeyMachineTests
     {
         KeyMachine.PhaseKind.Idle => "idle",
         KeyMachine.PhaseKind.Arming => $"arming {Name(p.Mode)}",
-        _ => $"recording {Name(p.Mode)}" + (p.Held ? " held" : "") + (p.Latched ? " latched" : ""),
+        _ => $"recording {Name(p.Mode)}" + (p.Held ? " held" : "") + (p.Latched ? " latched" : "") + (p.Live ? " live" : ""),
     };
 }
