@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Mode = Cadabra.DictationMode;
 
 namespace Cadabra.App;
 
@@ -10,27 +11,21 @@ internal sealed class AppController : IDisposable
 {
     public enum ModelState { Loading, Ready, Failed }
 
-    /// <summary>What the recording is for: dictation, or an instruction for rewriting the selection (the rewrite key).</summary>
-    public enum Mode { Dictate, Rewrite }
-
     public Preferences Prefs { get; }
     public HistoryStore History { get; }
     public LearnedFixes Learned => LearnedFixes.Shared;
     public ModelState Model { get; private set; } = ModelState.Loading;
     public string? ModelError { get; private set; }
-    public bool IsRecording { get; private set; }
-    public bool Latched { get; private set; }
+    public bool IsRecording => keys.IsRecording;
+    /// <summary>Recording keeps going after the key is released; the next press ends it.</summary>
+    public bool Latched => keys.IsRecording && keys.State.Latched;
     public int Pending { get; private set; }
     public bool HotkeyActive { get; private set; }
-    public Mode Recording { get; private set; } = Mode.Dictate;
+    /// <summary>What the recording is for: dictation, or an instruction for rewriting the selection (the rewrite key).</summary>
+    public Mode Recording => keys.IsRecording ? keys.State.Mode : Mode.Dictate;
     public event Action? Changed;
 
     public static readonly TimeSpan MaxRecording = TimeSpan.FromSeconds(300);
-    static readonly TimeSpan HoldThreshold = TimeSpan.FromSeconds(0.35);
-    /// <summary>The microphone opens this long after the key goes down, so Alt+Tab never touches it.</summary>
-    static readonly TimeSpan ArmDelay = TimeSpan.FromSeconds(0.12);
-    /// <summary>Another key this soon after the dictation key means it was a modifier (Alt+Tab) and the recording is dropped.</summary>
-    static readonly TimeSpan ChordWindow = TimeSpan.FromSeconds(0.5);
     /// <summary>
     /// While recording, the words so far are recognized this often, from at most the last <see cref="PreviewWindow"/>:
     /// the bar shows only the end of them, and a long recording shouldn't cost more each time.
@@ -54,12 +49,9 @@ internal sealed class AppController : IDisposable
     bool typingLive;
     /// <summary>While rewriting: the selection, read when the recording started.</summary>
     Task<string>? selection;
-    Mode armedMode;
-    DateTime pressTime;
     DateTime recordingStart;
-    bool pressStartedRecording;
-    bool armed;
-    TriggerMode armedTrigger;
+    /// <summary>Which press starts, finishes, latches or drops a recording (KeyMachine.cs).</summary>
+    readonly KeyMachine keys = new();
     readonly List<CancellationTokenSource> jobs = [];
 
     public AppController(Preferences prefs, HistoryStore history)
@@ -68,7 +60,8 @@ internal sealed class AppController : IDisposable
         History = history;
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         hotkeys = new HotkeyMonitor(prefs.Hotkey, ui);
-        armTimer.Tick += (_, _) => { armTimer.Stop(); if (!armed) return; armed = false; pressStartedRecording = Start(armedTrigger == TriggerMode.Toggle, armedMode); };
+        armTimer.Interval = (int)KeyMachine.ArmDelay.TotalMilliseconds;
+        armTimer.Tick += (_, _) => { armTimer.Stop(); Send(KeyMachine.EventKind.Armed); };
         previewTimer.Tick += (_, _) => Preview();
         feedbackTimer.Tick += (_, _) =>
         {
@@ -81,7 +74,7 @@ internal sealed class AppController : IDisposable
         {
             if (!IsRecording) return;
             hud.Level(level);
-            if (DateTime.UtcNow - recordingStart > MaxRecording) Stop();
+            if (DateTime.UtcNow - recordingStart > MaxRecording) Send(KeyMachine.EventKind.Finish);
         }, null);
     }
 
@@ -153,70 +146,50 @@ internal sealed class AppController : IDisposable
 
     // MARK: Hotkey
 
-    void HotkeyDown(Mode pressed)
-    {
-        pressTime = DateTime.UtcNow;   // (an Alt key was already made harmless by the keyboard hook)
-        if (IsRecording)
-        {
-            // Held-to-talk never sees a second press, unless the release went missing: stop then too.
-            if (pressed != Recording) return;
-            if (Prefs.Trigger == TriggerMode.Auto && !Latched) Cadabra.Log.Write("pressed again while held: the release was missed");
-            Stop();
-            return;
-        }
-        armed = true;
-        armedMode = pressed;
-        armedTrigger = Prefs.Trigger;
-        armTimer.Interval = (int)ArmDelay.TotalMilliseconds;
-        armTimer.Start();
-    }
+    // (an Alt key was already made harmless by the keyboard hook)
+    void HotkeyDown(Mode pressed) => Send(KeyMachine.Event.Down(pressed));
+    void HotkeyUp(Mode pressed) => Send(KeyMachine.Event.Up(pressed));
+    /// <summary>Alt+Tab, Ctrl+C...: the key may have been a modifier for something else, not a dictation.</summary>
+    void HotkeyChord() => Send(KeyMachine.EventKind.Chord);
 
-    void HotkeyUp(Mode pressed)
+    /// <summary>Everything that starts, finishes or drops a recording goes through here: keys decides, this does it.</summary>
+    KeyMachine.Action Send(KeyMachine.Event e)
     {
-        if (armed)
+        var was = keys.State;
+        var action = keys.Handle(e, Prefs.Trigger, DateTime.UtcNow);
+        if (keys.State.Kind != KeyMachine.PhaseKind.Arming) armTimer.Stop();
+        switch (action.Kind)
         {
-            // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-            armed = false;
-            armTimer.Stop();
-            if (Prefs.Trigger != TriggerMode.PushToTalk) Start(latched: true, armedMode);
-            return;
-        }
-        bool fromPress = pressStartedRecording;
-        pressStartedRecording = false;
-        if (!IsRecording || !fromPress || pressed != Recording) return;
-        switch (Prefs.Trigger)
-        {
-            case TriggerMode.PushToTalk:
-                Stop();
+            case KeyMachine.ActionKind.Arm:
+                armTimer.Stop();
+                armTimer.Start();
                 break;
-            case TriggerMode.Auto:
-                if (DateTime.UtcNow - pressTime >= HoldThreshold) Stop();
-                else { Latched = true; UpdateHint(); Changed?.Invoke(); }   // a tap: keep listening until the next press
+            case KeyMachine.ActionKind.Start:
+                if (!Start(action.Mode)) keys.Handle(KeyMachine.EventKind.StartFailed, Prefs.Trigger, DateTime.UtcNow);
+                break;
+            case KeyMachine.ActionKind.Stop:
+                if (action.MissedRelease) Cadabra.Log.Write("pressed again while held: the release was missed");
+                Finish(was.Mode);
+                break;
+            case KeyMachine.ActionKind.Cancel:
+                Abort(action.Silently);
+                break;
+            case KeyMachine.ActionKind.Latch:
+                UpdateHint();
+                Changed?.Invoke();
                 break;
         }
-    }
-
-    /// <summary>Alt+Tab, Ctrl+C...: the key was a modifier for something else, not a dictation.</summary>
-    void HotkeyChord()
-    {
-        armed = false;
-        armTimer.Stop();
-        if (DateTime.UtcNow - pressTime >= ChordWindow) return;
-        if (IsRecording && pressStartedRecording) Cancel(silently: true);
-        pressStartedRecording = false;
+        return action;
     }
 
     // MARK: Recording
 
     /// <summary>From the tray menu: start (ends with the next hotkey press) or finish.</summary>
-    public void ToggleFromMenu()
-    {
-        if (IsRecording) Stop(); else Start(latched: true);
-    }
+    public void ToggleFromMenu() => Send(KeyMachine.EventKind.Toggle);
 
-    bool Start(bool latched, Mode mode = Mode.Dictate)
+    /// <summary>Opens the microphone (keys is already recording); false if it couldn't.</summary>
+    bool Start(Mode mode)
     {
-        if (IsRecording) return false;
         try
         {
             recorder.Start(Prefs.Microphone);
@@ -228,10 +201,7 @@ internal sealed class AppController : IDisposable
             return false;
         }
         EditWatcher.Shared.Finish();
-        Recording = mode;
         selection = mode == Mode.Rewrite ? TextInjector.Selection() : null;
-        Latched = latched;
-        IsRecording = true;
         recordingStart = DateTime.UtcNow;
         // Into the field only when nothing earlier is still on its way there.
         typingLive = Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate && Pending == 0;
@@ -255,16 +225,15 @@ internal sealed class AppController : IDisposable
                     : S.T("松开结束 · Esc 取消", "Release to finish · Esc cancels");
     }
 
-    public void Stop()
+    /// <summary>keys has just stopped a recording of <paramref name="mode"/>: recognize it and deliver it.</summary>
+    void Finish(Mode mode)
     {
-        if (!IsRecording) return;
         var target = TextInjector.Target.Current();
         var context = Prefs.UseContext && (Prefs.Hotwords || Prefs.Correction) ? Uia.Context() : null;
         // What live typing put in the field is this dictation, not the text around it: given as context, the
         // corrector would copy the draft's mishearings back.
         bool live = typingLive;
         if (live && typer.Typed.Length > 0) context = context?.Without(typer.Typed);
-        var mode = Recording;
         var instructionFor = selection;
         var samples = FinishRecording();
         double duration = (double)samples.Length / AsrEngine.SampleRate;
@@ -349,21 +318,22 @@ internal sealed class AppController : IDisposable
     /// </summary>
     public bool Cancel(bool silently = false)
     {
-        armed = false;
-        armTimer.Stop();
         selection = null;
-        if (IsRecording)
-        {
-            FinishRecording();
-            if (typingLive) typer.Clear();
-            if (silently) hud.HideBar(); else hud.Flash(S.T("已取消", "Cancelled"));
-            Cadabra.Log.Write("cancelled");
-            return true;
-        }
+        if (Send(silently ? KeyMachine.EventKind.CancelSilently : KeyMachine.EventKind.Cancel).Kind == KeyMachine.ActionKind.Cancel) return true;
         if (silently || jobs.Count == 0) return false;
         foreach (var job in jobs) job.Cancel();
         hud.Flash(S.T("已取消", "Cancelled"));
         return true;
+    }
+
+    /// <summary>keys has just dropped the recording.</summary>
+    void Abort(bool silently)
+    {
+        selection = null;
+        FinishRecording();
+        if (typingLive) typer.Clear();
+        if (silently) hud.HideBar(); else hud.Flash(S.T("已取消", "Cancelled"));
+        Cadabra.Log.Write("cancelled");
     }
 
     /// <summary>
@@ -404,10 +374,6 @@ internal sealed class AppController : IDisposable
         previewTimer.Stop();
         hud.LiveText = "";
         var samples = recorder.Stop();
-        IsRecording = false;
-        Recording = Mode.Dictate;
-        Latched = false;
-        pressStartedRecording = false;
         Changed?.Invoke();
         return samples;
     }

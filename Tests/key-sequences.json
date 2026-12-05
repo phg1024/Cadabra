@@ -1,0 +1,214 @@
+{
+  "about": "Key sequences and what the dictation keys should do, checked against KeyMachine by the Mac tests (KeyMachineTests.swift) and the Windows ones (KeyMachineTests.cs). t: seconds since the first event. Events: down/up [mode], chord, armed, toggle, finish, cancel [silently], start failed. Phases: idle, arming <mode>, recording <mode> [held] [latched].",
+  "cases": [
+    {
+      "name": "Adaptive: hold to talk, release to finish",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 2, "event": "up", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Adaptive: a short press keeps listening until the next press",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.3, "event": "up", "action": "latch", "phase": "recording dictate latched" },
+        { "t": 3, "event": "down", "action": "stop", "phase": "idle" },
+        { "t": 3.1, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Adaptive: a tap before the microphone opens starts a hands-free recording",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "up", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 0.12, "event": "armed", "action": "none", "phase": "recording dictate latched" },
+        { "t": 2, "event": "down", "action": "stop", "phase": "idle" },
+        { "t": 2.1, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Push to talk: a tap does nothing",
+      "trigger": "pushToTalk",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "up", "action": "none", "phase": "idle" },
+        { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Push to talk: even a short hold finishes on release",
+      "trigger": "pushToTalk",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.2, "event": "up", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Press to start / stop: the release doesn't finish it, the next press does",
+      "trigger": "toggle",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate latched", "phase": "recording dictate held latched" },
+        { "t": 1, "event": "up", "action": "none", "phase": "recording dictate latched" },
+        { "t": 5, "event": "down", "action": "stop", "phase": "idle" },
+        { "t": 5.1, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Press to start / stop: a quick tap starts it too",
+      "trigger": "toggle",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "up", "action": "start dictate latched", "phase": "recording dictate latched" }
+      ]
+    },
+    {
+      "name": "A shortcut (Option-E) before the microphone opens: nothing happens",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "chord", "action": "none", "phase": "idle" },
+        { "t": 0.1, "event": "up", "action": "none", "phase": "idle" },
+        { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "A shortcut right after the microphone opened: dropped silently",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.3, "event": "chord", "action": "cancel silently", "phase": "idle" },
+        { "t": 0.4, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Keys pressed later while talking don't drop the recording",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 2, "event": "chord", "action": "none", "phase": "recording dictate held" },
+        { "t": 3, "event": "up", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "A tap-started recording isn't dropped by a key right after it",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "up", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 0.2, "event": "chord", "action": "none", "phase": "recording dictate latched" }
+      ]
+    },
+    {
+      "name": "The release went missing: the next press finishes it",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 5, "event": "down", "action": "stop missed release", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Esc while recording cancels it; the release afterwards does nothing",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 1, "event": "cancel", "action": "cancel", "phase": "idle" },
+        { "t": 1.5, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Esc while arming drops the press",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "cancel", "action": "none", "phase": "idle" },
+        { "t": 0.12, "event": "armed", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Esc with nothing recording is left to the caller (dictations still being recognized)",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "cancel", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "The rewrite key: the dictation key does nothing meanwhile",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down rewrite", "action": "arm", "phase": "arming rewrite" },
+        { "t": 0.12, "event": "armed", "action": "start rewrite", "phase": "recording rewrite held" },
+        { "t": 1, "event": "down", "action": "none", "phase": "recording rewrite held" },
+        { "t": 1.1, "event": "up", "action": "none", "phase": "recording rewrite held" },
+        { "t": 2, "event": "up rewrite", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "The first key pressed wins; the other key's press and release are ignored",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.03, "event": "down rewrite", "action": "none", "phase": "arming dictate" },
+        { "t": 0.06, "event": "up rewrite", "action": "none", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" }
+      ]
+    },
+    {
+      "name": "The menu starts a latched dictation and finishes it",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "toggle", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 4, "event": "toggle", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "The menu while a key is arming takes over",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.05, "event": "toggle", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 0.12, "event": "armed", "action": "none", "phase": "recording dictate latched" },
+        { "t": 0.2, "event": "up", "action": "none", "phase": "recording dictate latched" }
+      ]
+    },
+    {
+      "name": "The microphone didn't open: back to idle",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 0.12, "event": "armed", "action": "start dictate", "phase": "recording dictate held" },
+        { "t": 0.12, "event": "start failed", "action": "none", "phase": "idle" },
+        { "t": 0.5, "event": "up", "action": "none", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "The time limit finishes a recording; with none, nothing happens",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "finish", "action": "none", "phase": "idle" },
+        { "t": 1, "event": "down", "action": "arm", "phase": "arming dictate" },
+        { "t": 1.05, "event": "up", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 300, "event": "finish", "action": "stop", "phase": "idle" }
+      ]
+    },
+    {
+      "name": "Dropped silently (choosing a new key in Settings)",
+      "trigger": "auto",
+      "steps": [
+        { "t": 0, "event": "toggle", "action": "start dictate latched", "phase": "recording dictate latched" },
+        { "t": 1, "event": "cancel silently", "action": "cancel silently", "phase": "idle" }
+      ]
+    }
+  ]
+}

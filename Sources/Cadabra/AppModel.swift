@@ -25,9 +25,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var recordingStart = Date()
     /// Recording keeps going after the key is released; the next press ends it.
     @Published private(set) var latched = false
-    /// What the recording is for: dictation, an instruction for rewriting the selection (the rewrite key),
-    /// or a request for the agent (the agent key).
-    enum Mode { case dictate, rewrite, agent }
+    typealias Mode = DictationMode
     @Published private(set) var mode = Mode.dictate
     var editing: Bool { mode == .rewrite }
     /// What has been recognized so far, while recording (`preview()`).
@@ -43,12 +41,6 @@ final class AppModel: ObservableObject {
 
     static let levelCount = 28
     static let maxRecording: TimeInterval = 300
-    static let holdThreshold: TimeInterval = 0.35
-    /// The microphone opens this long after the key goes down, so ⌃C or ⌥E never touches it.
-    static let armDelay: TimeInterval = 0.12
-    /// Another key or a click this soon after the dictation key means it was a modifier (⌥E, ⌥-click)
-    /// and the recording is dropped. Later ones are the user doing something else while talking.
-    static let chordWindow: TimeInterval = 0.5
     /// While recording, the words so far are recognized this often, from at most the last `previewWindow`
     /// seconds: the bar shows only the end of them, and a long recording shouldn't cost more each time.
     static let previewEvery: TimeInterval = 0.8
@@ -62,9 +54,10 @@ final class AppModel: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var pollTimer: Timer?
     private var feedback: DispatchWorkItem?
-    private var pressTime = Date()
-    private var pressStartedRecording = false
-    private var pendingStart: DispatchWorkItem?
+    /// Which press starts, finishes, latches or drops a recording. `isRecording`, `latched` and `mode` mirror it.
+    private var keys = KeyMachine()
+    /// Sends `.armed` to `keys` (`KeyMachine.armDelay` after the press).
+    private var armTimer: DispatchWorkItem?
     private var captureTimeout: DispatchWorkItem?
     /// Dictations being recognized and corrected; esc cancels them.
     private var jobs: [UUID: Task<Void, Never>] = [:]
@@ -194,62 +187,49 @@ final class AppModel: ObservableObject {
 
     // MARK: Hotkey
 
-    /// `edit`: the rewrite key rather than the dictation key.
     private func hotkeyDown(_ pressed: Mode = .dictate) {
-        pressTime = Date()
-        if isRecording {
-            // Held-to-talk never sees a second press, unless the release went missing: stop then too,
-            // rather than leaving only esc.
-            if pressed == mode {
-                if prefs.trigger == .auto && !latched { log.notice("pressed again while held: the release was missed") }
-                stop()
-            }
-            return
-        }
-        if pressed == .agent, AgentPlugin.selected == nil {
+        if pressed == .agent, keys.phase == .idle, AgentPlugin.selected == nil {
             hud.flash(.message(t("先装一个 agent 插件，在 设置 › Agent 里选它", "Install an agent plugin and pick it in Settings › Agent first"), symbol: "sparkles"))
             return
         }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.pendingStart = nil
-            self.pressStartedRecording = self.start(latched: self.prefs.trigger == .toggle, mode: pressed)
-        }
-        pendingStart = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.armDelay, execute: work)
+        send(.down(pressed))
     }
 
-    private func hotkeyUp(_ pressed: Mode = .dictate) {
-        if let work = pendingStart {
-            // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-            work.cancel()
-            pendingStart = nil
-            if prefs.trigger != .pushToTalk { start(latched: true, mode: pressed) }
-            return
-        }
-        defer { pressStartedRecording = false }
-        guard isRecording, pressStartedRecording, pressed == mode else { return }
-        switch prefs.trigger {
-        case .pushToTalk:
-            stop()
-        case .toggle:
+    private func hotkeyUp(_ pressed: Mode = .dictate) { send(.up(pressed)) }
+
+    /// ⌥E, ⌘C, ⌥-click...: the key may have been a modifier for something else, not a dictation.
+    private func hotkeyChord() { send(.chord) }
+
+    /// Everything that starts, finishes or drops a recording goes through here: `keys` decides, this does it.
+    @discardableResult
+    private func send(_ event: KeyMachine.Event) -> KeyMachine.Action {
+        let action = keys.handle(event, trigger: prefs.trigger, at: Date())
+        if case .arming = keys.phase {} else { armTimer?.cancel(); armTimer = nil }
+        switch action {
+        case .none, .latch:
             break
-        case .auto:
-            if Date().timeIntervalSince(pressTime) >= Self.holdThreshold {
-                stop()
-            } else {
-                latched = true   // a tap: keep listening until the next press
-            }
+        case .arm:
+            let work = DispatchWorkItem { [weak self] in self?.send(.armed) }
+            armTimer = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + KeyMachine.armDelay, execute: work)
+        case .start(let mode, _):
+            if !start(mode: mode) { _ = keys.handle(.startFailed, trigger: prefs.trigger, at: Date()) }
+        case .stop(let missedRelease):
+            if missedRelease { log.notice("pressed again while held: the release was missed") }
+            finish()
+        case .cancel(let silently):
+            abort(silently: silently)
         }
+        mirror()
+        return action
     }
 
-    /// ⌥E, ⌘C, ⌥-click...: the key was a modifier for something else, not a dictation.
-    private func hotkeyChord() {
-        pendingStart?.cancel()
-        pendingStart = nil
-        guard Date().timeIntervalSince(pressTime) < Self.chordWindow else { return }
-        if isRecording && pressStartedRecording { cancel(silently: true) }
-        pressStartedRecording = false
+    /// The published copies of `keys`' state, for the menu and the bar.
+    private func mirror() {
+        let recording = keys.recording
+        if isRecording != (recording != nil) { isRecording = recording != nil }
+        if latched != (recording?.latched ?? false) { latched = recording?.latched ?? false }
+        if mode != (recording?.mode ?? .dictate) { mode = recording?.mode ?? .dictate }
     }
 
     // MARK: Choosing the key
@@ -299,17 +279,15 @@ final class AppModel: ObservableObject {
 
     /// From the menu or HUD: start (ends with the next hotkey press) or finish.
     func toggleFromUI() {
-        if isRecording {
-            stop()
-        } else {
-            NSApp.hide(nil)   // give focus back to the app the text should go into
-            start(latched: true)
-        }
+        if !isRecording { NSApp.hide(nil) }   // give focus back to the app the text should go into
+        send(.toggle)
     }
 
-    @discardableResult
-    private func start(latched: Bool, mode: Mode = .dictate) -> Bool {
-        guard !isRecording else { return false }
+    /// Finishes the recording, if there is one.
+    func stop() { send(.finish) }
+
+    /// Opens the microphone (`keys` is already recording); false if it couldn't.
+    private func start(mode: Mode) -> Bool {
         guard micStatus == .authorized else {
             requestMicrophone()
             hud.flash(.message(t("需要麦克风权限", "Microphone access needed"), symbol: "mic.slash"))
@@ -323,11 +301,8 @@ final class AppModel: ObservableObject {
         }
         EditWatcher.shared.finish()
         if prefs.correction { Corrector.shared.wake() }
-        self.mode = mode
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
         hud.anchor = prefs.barNearText ? TextInjector.caretRect() : nil
-        self.latched = latched
-        isRecording = true
         recordingStart = Date()
         // Into the field only when nothing earlier is still on its way there.
         typingLive = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && pending == 0
@@ -343,15 +318,15 @@ final class AppModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isRecording else { return }
             if self.prefs.sounds { Sounds.start() }
-            if self.mode != .agent { self.hud.show(.recording) }   // the agent's panel shows it instead
+            if mode != .agent { self.hud.show(.recording) }   // the agent's panel shows it instead
         }
         feedback = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         return true
     }
 
-    func stop() {
-        guard isRecording else { return }
+    /// `keys` has just stopped: recognize the recording and deliver it. `mode` and the like still say what it was.
+    private func finish() {
         let target = TextInjector.Target.current()
         var context = prefs.useContext && (prefs.hotwords || prefs.correction) ? FocusContext.read() : nil
         // What live typing put in the field is this dictation, not the text around it: given it as context,
@@ -421,22 +396,23 @@ final class AppModel: ObservableObject {
     /// whether anything was cancelled (esc then goes no further).
     @discardableResult
     func cancel(silently: Bool = false) -> Bool {
-        pendingStart?.cancel()
-        pendingStart = nil
         selection = nil
-        if isRecording {
-            if mode == .agent { PluginHost.shared.cancel() }
-            _ = finishRecording()
-            if typingLive { typer.clear() }
-            if silently { hud.hide() } else { hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle")) }
-            return true
-        }
+        if case .cancel = send(.cancel(silently: silently)) { return true }
         guard !silently, !jobs.isEmpty else { return false }
         jobs.values.forEach { $0.cancel() }
         jobs.removeAll()
         if typingLive { typer.clear() }
         hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle"))
         return true
+    }
+
+    /// `keys` has just dropped the recording.
+    private func abort(silently: Bool) {
+        selection = nil
+        if mode == .agent { PluginHost.shared.cancel() }
+        _ = finishRecording()
+        if typingLive { typer.clear() }
+        if silently { hud.hide() } else { hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle")) }
     }
 
     /// Recognizes what has been said so far, for the recording bar. Skipped while the last one is still
@@ -469,12 +445,7 @@ final class AppModel: ObservableObject {
         liveText = ""
         feedback?.cancel()
         feedback = nil
-        let samples = recorder.stop()
-        isRecording = false
-        mode = .dictate
-        latched = false
-        pressStartedRecording = false
-        return samples
+        return recorder.stop()
     }
 
     private func push(level: Float) {

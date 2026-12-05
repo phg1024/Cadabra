@@ -6,6 +6,10 @@ real Mac. Run through this list before a release, and after changing the file na
 
 ## Hotkey (HotkeyMonitor, AppModel)
 
+Which press starts, finishes, latches or drops a recording is decided by `KeyMachine` and tested
+without a keyboard: the cases are in `Tests/key-sequences.json`, run by both the Mac and the Windows
+tests. Add a case there when the rules change. What's left for a person is whether the keys reach it:
+
 - [ ] Hold the dictation key, speak, release: the text appears at the cursor.
 - [ ] Toggle mode (Settings): press once to start, again to finish.
 - [ ] Hold the key, speak, and (as if the release went missing) press it again: the recording ends and
