@@ -33,7 +33,14 @@ What it does the same way as on the Mac:
   same format, so the Mac's file can be copied to `%APPDATA%\Cadabra`
 - the live preview while talking (typed into the field, or shown in the bar) and the rewrite key
 
-Not there yet: agent plugins, Check for Updates, color themes, choosing the key by pressing it.
+Updates: Settings › About › **Check for Updates**, or turn on **Check automatically once a week** (off
+unless you turn it on). A newer release is downloaded in the background, checked against the SHA-256
+GitHub lists for it, and unpacked in `%LOCALAPPDATA%\Cadabra\Updates`; the tray then offers **Restart and
+Update**, which copies the new files over the program folder and starts it again. Settings, history and
+models are kept. If the program folder can't be written to (under Program Files, say), it opens the
+unpacked folder for you to copy by hand.
+
+Not there yet: agent plugins, color themes, choosing the key by pressing it.
 
 Files: settings, history and learned fixes in `%APPDATA%\Cadabra`; downloaded models and the log in
 `%LOCALAPPDATA%\Cadabra`.

@@ -65,6 +65,9 @@ internal sealed class Tray : ApplicationContext
     readonly ToolStripMenuItem status, toggle, history, settings, quit;
     readonly Icon normal, recording;
     readonly EventWaitHandle showSettings = new(false, EventResetMode.AutoReset, @"Local\Cadabra.ShowSettings");
+    readonly ToolStripMenuItem update;
+    readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60_000 };
+    string? announced;   // the update version a balloon already told about
     SettingsWindow? settingsWindow;
     HistoryWindow? historyWindow;
     TrayPanel? panel;
@@ -84,8 +87,9 @@ internal sealed class Tray : ApplicationContext
         history = new ToolStripMenuItem("", null, (_, _) => ShowHistory());
         settings = new ToolStripMenuItem("", null, (_, _) => ShowSettings());
         quit = new ToolStripMenuItem("", null, (_, _) => ExitThread());
+        update = new ToolStripMenuItem("", null, (_, _) => InstallUpdate()) { Visible = false };
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), toggle, history, settings, new ToolStripSeparator(), quit });
+        menu.Items.AddRange(new ToolStripItem[] { status, new ToolStripSeparator(), toggle, history, settings, update, new ToolStripSeparator(), quit });
         icon = new NotifyIcon { Icon = normal, ContextMenuStrip = menu, Visible = true, Text = "Cadabra" };
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
         app.Changed += Refresh;
@@ -101,6 +105,68 @@ internal sealed class Tray : ApplicationContext
                                                      $"Cadabra runs in the background. Hold {prefs.Hotkey.Title()} and talk; release and the text goes where the cursor is."), ToolTipIcon.Info);
         }
         if (Environment.GetEnvironmentVariable("CADABRA_SHOW_SETTINGS") == "1") ShowSettings();
+
+        Updater.Shared.Changed += () => marshal.BeginInvoke(new Action(UpdateChanged));
+        if (Updater.FinishPending() is { } pending)
+        {
+            var (version, done) = pending;
+            icon.ShowBalloonTip(6000, "Cadabra", done ? S.T($"已更新到 {version}。", $"Updated to {version}.")
+                                                      : S.T($"没能更新到 {version}，还是 {Updater.Current}。详情见日志。", $"The update to {version} didn't take; still {Updater.Current}. See the log."),
+                                done ? ToolTipIcon.Info : ToolTipIcon.Warning);
+        }
+        icon.BalloonTipClicked += (_, _) => { if (Updater.Shared.Status == Updater.State.Ready) ShowPanel(); };
+        // The weekly check: a minute after starting, then every hour it looks whether a week has passed.
+        updateTimer.Tick += (_, _) => { updateTimer.Interval = 3_600_000; WeeklyCheck(); };
+        updateTimer.Start();
+    }
+
+    void WeeklyCheck()
+    {
+        var prefs = app.Prefs;
+        if (!prefs.CheckUpdatesWeekly || DateTime.UtcNow - (prefs.LastUpdateCheck ?? DateTime.MinValue) < TimeSpan.FromDays(7)) return;
+        prefs.LastUpdateCheck = DateTime.UtcNow;
+        prefs.Save();
+        _ = Updater.Shared.CheckAsync(manual: false);
+    }
+
+    /// <summary>Check for Updates in Settings.</summary>
+    public void CheckForUpdates()
+    {
+        app.Prefs.LastUpdateCheck = DateTime.UtcNow;
+        app.Prefs.Save();
+        _ = Updater.Shared.CheckAsync(manual: true);
+    }
+
+    void UpdateChanged()
+    {
+        Refresh();
+        var updater = Updater.Shared;
+        if (updater.Status == Updater.State.Ready && updater.Release is { } release && announced != release.Version)
+        {
+            announced = release.Version;
+            icon.ShowBalloonTip(8000, "Cadabra", S.T($"Cadabra {release.Version} 已下载好。点托盘图标，再点「重启并更新」。", $"Cadabra {release.Version} is downloaded. Click the tray icon, then Restart and Update."), ToolTipIcon.Info);
+        }
+    }
+
+    /// <summary>Restart and Update: hands over to the install script and quits.</summary>
+    public void InstallUpdate()
+    {
+        var updater = Updater.Shared;
+        if (updater.Status != Updater.State.Ready) return;
+        if (app.IsRecording || app.Pending > 0)
+        {
+            icon.ShowBalloonTip(4000, "Cadabra", S.T("正在听写，结束后再更新。", "Dictating: update when it's done."), ToolTipIcon.Info);
+            return;
+        }
+        if (updater.Install(AppContext.BaseDirectory))
+        {
+            ExitThread();
+            return;
+        }
+        // Under Program Files, say: the new version stays unpacked for copying by hand.
+        Ui.Open(updater.ReadyFolder!);
+        icon.ShowBalloonTip(10000, "Cadabra", S.T($"Cadabra 所在的文件夹不能写入：新版本已解压在打开的文件夹里，退出 Cadabra 后把里面的文件复制到 {AppContext.BaseDirectory}。",
+                                                  $"Cadabra's folder can't be written to. The new version is unpacked in the folder that opened: quit Cadabra and copy its files to {AppContext.BaseDirectory}."), ToolTipIcon.Warning);
     }
 
     static Icon WithDot(Icon source)
@@ -124,6 +190,8 @@ internal sealed class Tray : ApplicationContext
         history.Text = S.T("历史记录…", "History…");
         settings.Text = S.T("设置…", "Settings…");
         quit.Text = S.T("退出 Cadabra", "Quit Cadabra");
+        update.Visible = Updater.Shared.Status == Updater.State.Ready;
+        update.Text = S.T($"重启并更新到 {Updater.Shared.Release?.Version}", $"Restart and update to {Updater.Shared.Release?.Version}");
         icon.Icon = app.IsRecording ? recording : normal;
         var tip = $"Cadabra — {app.StatusLine}";
         icon.Text = tip.Length > 63 ? tip[..63] : tip;
@@ -168,6 +236,7 @@ internal sealed class Tray : ApplicationContext
         settingsWindow?.Close();
         historyWindow?.Close();
         panel?.Close();
+        updateTimer.Stop();
         icon.Visible = false;
         app.Dispose();
         base.ExitThreadCore();
@@ -175,7 +244,7 @@ internal sealed class Tray : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { icon.Dispose(); marshal.Dispose(); showSettings.Dispose(); }
+        if (disposing) { updateTimer.Dispose(); icon.Dispose(); marshal.Dispose(); showSettings.Dispose(); }
         base.Dispose(disposing);
     }
 }

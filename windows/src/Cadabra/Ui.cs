@@ -292,6 +292,12 @@ internal sealed class SettingsWindow : W.Window
     readonly WC.TextBlock correctionStatus = Ui.Text("", 13, secondary: true);
     readonly WC.ProgressBar progress = new() { Height = 4, Minimum = 0, Maximum = 1, Visibility = W.Visibility.Collapsed, Margin = new W.Thickness(0, 6, 0, 0) };
     readonly WC.Button download;
+    readonly WC.TextBlock updateStatus = Ui.Text("", 12, secondary: true);
+    readonly WC.Button updateButton = Ui.Button("", () =>
+    {
+        if (Updater.Shared.Status == Updater.State.Ready) Tray.Current?.InstallUpdate();
+        else Tray.Current?.CheckForUpdates();
+    });
     readonly WC.ListView learned = new() { MinHeight = 160, MaxHeight = 260 };
     readonly List<(string Title, string Glyph, Func<W.UIElement> Build)> sections;
     readonly WC.ListBox nav = new() { BorderThickness = new W.Thickness(0), Background = WM.Brushes.Transparent };
@@ -461,7 +467,7 @@ internal sealed class SettingsWindow : W.Window
             stateRow,
             Ui.Row(S.T("把说的话翻译成英文再输入", "Translate what I say into English"),
                    S.T("每句识别完都用这个模型完整翻译成英文再粘贴；本来就是英文的照原样。也可以在托盘面板里切换。", "Each dictation is translated into English by this model before it is pasted; English stays as it is. Also switchable in the tray panel."),
-                   Ui.Switch(Prefs.TranslateToEnglish, v => { Prefs.TranslateToEnglish = v; Changed(); }), "")));
+                   Ui.Switch(Prefs.TranslateToEnglish, v => { Prefs.TranslateToEnglish = v; Changed(); }), "")));
         var note = Ui.Text(S.T("有显卡时模型跑在显卡上（Vulkan）；显存放不下时，每个字都要用的部分放显卡、其余放内存；没有显卡就用 CPU，会慢一些。纠错超过十几秒没结果就用原文。",
                                "With a graphics card the model runs on it (Vulkan); when it doesn't fit, the part every word uses goes on the card and the rest in memory; without one it uses the CPU, which is slower. If correction takes more than about ten seconds, the text goes in as recognized."), 12, secondary: true);
         note.Margin = new W.Thickness(2, 10, 0, 0);
@@ -520,10 +526,39 @@ internal sealed class SettingsWindow : W.Window
         panel.Children.Add(top);
         panel.Children.Add(Ui.Card(
             Ui.Row(S.T("全在这台电脑上", "All on this computer"), S.T("SenseVoice 识别，可选本机大模型纠错。录音和文字都不离开这台电脑。", "SenseVoice for speech, an optional local model for correction. Neither the audio nor the text leaves this computer."), null, ""),
+            UpdateRow(),
+            Ui.Row(S.T("每周自动检查一次", "Check automatically once a week"),
+                   S.T("只问 GitHub 有没有新版本；有就在后台下载，按 GitHub 给的 SHA-256 校验，你点「重启并更新」才会安装。设置和历史记录不受影响。", "Only asks GitHub whether there is a newer version; if so, it is downloaded in the background and checked against the SHA-256 GitHub lists, and installed only when you click Restart and Update. Settings and history stay."),
+                   Ui.Switch(Prefs.CheckUpdatesWeekly, v => { Prefs.CheckUpdatesWeekly = v; Changed(); }), ""),
             Ui.Row("GitHub", "github.com/phg1024/Cadabra", Ui.Button(S.T("打开", "Open"), () => Ui.Open("https://github.com/phg1024/Cadabra")), ""),
             Ui.Row(S.T("日志", "Log"), S.T("日志里只有时间和状态，没有听写的文字。", "The log has times and states, never the dictated text."),
                    Ui.Button(S.T("打开", "Open"), () => { if (File.Exists(Cadabra.Log.FilePath)) Ui.Open(Cadabra.Log.FilePath); }), "")));
         return panel;
+    }
+
+    W.UIElement UpdateRow()
+    {
+        var row = Ui.Row(S.T("更新", "Updates"), null, Ui.Detach(updateButton), "");
+        ((WC.StackPanel)row.Children.OfType<WC.StackPanel>().First()).Children.Add(Ui.Detach(updateStatus));
+        ShowUpdate();
+        return row;
+    }
+
+    void ShowUpdate()
+    {
+        var updater = Updater.Shared;
+        var version = updater.Release?.Version;
+        updateButton.Content = updater.Status == Updater.State.Ready ? S.T("重启并更新", "Restart and Update") : S.T("检查更新", "Check for Updates");
+        updateButton.IsEnabled = updater.Status is not (Updater.State.Checking or Updater.State.Downloading);
+        updateStatus.Text = updater.Status switch
+        {
+            Updater.State.Checking => S.T("正在检查…", "Checking…"),
+            Updater.State.UpToDate => S.T($"已经是最新版本（{Updater.Current}）。", $"Up to date ({Updater.Current})."),
+            Updater.State.Downloading => S.T($"正在下载 {version}… {updater.Progress:P0}", $"Downloading {version}… {updater.Progress:P0}"),
+            Updater.State.Ready => S.T($"{version} 已下载并校验，点「重启并更新」安装。", $"{version} is downloaded and checked. Click Restart and Update to install it."),
+            Updater.State.Failed => updater.Error ?? S.T("检查失败", "The check failed"),
+            _ => S.T($"现在是 {Updater.Current}。", $"This is {Updater.Current}."),
+        };
     }
 
     void FillLearned()
@@ -536,6 +571,7 @@ internal sealed class SettingsWindow : W.Window
     public void UpdateFrom(AppController app)
     {
         status.Text = app.StatusLine;
+        ShowUpdate();
         var corrector = Corrector.Shared;
         download.Visibility = Prefs.Correction && corrector.Status is Corrector.State.NeedsDownload or Corrector.State.Downloading or Corrector.State.Failed ? W.Visibility.Visible : W.Visibility.Collapsed;
         download.Content = corrector.Status == Corrector.State.Downloading ? S.T("取消下载", "Cancel") : S.T("下载模型", "Download");
@@ -655,6 +691,8 @@ internal sealed class TrayPanel : W.Window
     readonly WC.TextBlock status = Ui.Text("", 12, secondary: true);
     readonly WC.Button toggle;
     readonly WC.Grid translateRow = new() { Margin = new W.Thickness(2, 12, 0, 0) };
+    readonly WC.Grid updateRow = new() { Margin = new W.Thickness(0, 0, 0, 12) };
+    readonly WC.TextBlock updateText = Ui.Text("", 13);
     readonly WC.Primitives.ToggleButton translate;
     readonly WC.StackPanel recent = new();
     readonly WC.TextBlock note = Ui.Text("", 12, secondary: true);
@@ -679,6 +717,15 @@ internal sealed class TrayPanel : W.Window
         words.Children.Add(status);
         header.Children.Add(words);
         root.Children.Add(header);
+
+        updateRow.ColumnDefinitions.Add(new WC.ColumnDefinition());
+        updateRow.ColumnDefinitions.Add(new WC.ColumnDefinition { Width = W.GridLength.Auto });
+        updateText.VerticalAlignment = W.VerticalAlignment.Center;
+        updateRow.Children.Add(updateText);
+        var install = Ui.Button(S.T("重启并更新", "Restart and Update"), () => { Hide(); Tray.Current?.InstallUpdate(); });
+        WC.Grid.SetColumn(install, 1);
+        updateRow.Children.Add(install);
+        root.Children.Add(updateRow);
 
         toggle = Ui.Button("", () => { app.ToggleFromMenu(); Hide(); }, accent: true);
         toggle.HorizontalAlignment = W.HorizontalAlignment.Stretch;
@@ -735,6 +782,8 @@ internal sealed class TrayPanel : W.Window
         toggle.Content = app.IsRecording ? S.T("结束听写", "Finish dictation") : S.T("开始听写", "Start dictation");
         toggle.IsEnabled = app.Model == AppController.ModelState.Ready;
         translateRow.Visibility = app.Prefs.Correction ? W.Visibility.Visible : W.Visibility.Collapsed;
+        updateRow.Visibility = Updater.Shared.Status == Updater.State.Ready ? W.Visibility.Visible : W.Visibility.Collapsed;
+        updateText.Text = S.T($"新版本 {Updater.Shared.Release?.Version} 已下载好", $"Version {Updater.Shared.Release?.Version} is ready");
         translate.IsChecked = app.Prefs.TranslateToEnglish;
         recent.Children.Clear();
         var entries = app.History.Entries.Take(4).ToList();

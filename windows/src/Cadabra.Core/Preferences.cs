@@ -135,6 +135,9 @@ public sealed class Preferences
     /// <summary>Learn from the user fixing a dictation right after it was typed.</summary>
     public bool LearnFromEdits { get; set; } = true;
     public bool Onboarded { get; set; }
+    /// <summary>Ask GitHub once a week whether there is a newer release (Updater). Off unless turned on.</summary>
+    public bool CheckUpdatesWeekly { get; set; }
+    public DateTime? LastUpdateCheck { get; set; }
     public UILanguage UiLanguage { get; set; } = UILanguage.System;
 
     [JsonIgnore] public List<string> VocabularyTerms => TermsIn(Vocabulary);

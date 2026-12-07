@@ -13,6 +13,7 @@ switch (args[0])
     case "golden" when args.Length >= 2: return await Golden(args[1], args.Length > 2 ? args[2] : null);
     case "correct" when args.Length >= 2: return await Correct(args[1..]);
     case "translate" when args.Length >= 2: return await Correct(args[1..], translate: true);
+    case "update": return await Update(args[1..]);
     case "key" when args.Length >= 2:
         foreach (var text in args[1..]) Console.WriteLine($"{text}\t{Phonetic.Key(text)}");
         return 0;
@@ -27,6 +28,8 @@ static int Usage()
         cadabra-cli correct "text" [--vocabulary "a, b"]    run the correction model (CADABRA_LLM_MODEL=path.gguf)
         cadabra-cli translate "text" [--vocabulary "a, b"]  what Translate into English would type (same model)
         cadabra-cli key text...                             the sound-alike key
+        cadabra-cli update [--install folder]               check for a newer release and download it (CADABRA_UPDATE_FEED
+                                                            for another feed); --install copies it into folder and starts it
         The SenseVoice model: CADABRA_MODEL_DIR, or the model folder next to the program.
         """);
     return 2;
@@ -118,6 +121,28 @@ static async Task<int> Correct(string[] arguments, bool translate = false)
     }
     // Not freed: the process ends here, and llama.cpp's teardown on the way out sometimes failed the exit code.
     return status;
+}
+
+static async Task<int> Update(string[] arguments)
+{
+    var rest = arguments.ToList();
+    var install = Option(rest, "--install");
+    var updater = Updater.Shared;
+    var last = "";
+    updater.Changed += () =>
+    {
+        var line = $"{updater.Status} {updater.Release?.Version} {(updater.Status == Updater.State.Downloading ? $"{updater.Progress:P0}" : "")} {updater.Error}".Trim();
+        if (line != last) { Console.WriteLine(line); last = line; }
+    };
+    Console.WriteLine($"this is {Updater.Current}");
+    await updater.CheckAsync(manual: true);
+    if (updater.Status != Updater.State.Ready) return updater.Status == Updater.State.UpToDate ? 0 : 1;
+    Console.WriteLine($"unpacked in {updater.ReadyFolder}");
+    if (install == null) return 0;
+    Directory.CreateDirectory(install);
+    if (!updater.Install(Path.GetFullPath(install))) { Console.WriteLine("can't write to that folder"); return 1; }
+    Console.WriteLine("install script started; it copies once this process has quit");
+    return 0;
 }
 
 sealed record GoldenCase(string File, string Hotwords, string Text);
