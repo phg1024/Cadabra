@@ -14,6 +14,10 @@ struct MenuView: View {
             header
             if let release = updates.notice { updateBanner(release) }
             RecordButton()
+            if prefs.correction {
+                Toggle(t("翻译成英文", "Translate into English"), isOn: $prefs.translateToEnglish)
+                    .toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
+            }
             if model.needsPermissions { permissionBanner }
             recent
             Divider()

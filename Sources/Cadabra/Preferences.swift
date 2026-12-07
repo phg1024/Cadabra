@@ -206,6 +206,8 @@ final class Preferences: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
     @Published var correction: Bool { didSet { defaults.set(correction, forKey: "correction") } }
+    /// Dictations come out in English: the correction model translates them (`Corrector.translate`).
+    @Published var translateToEnglish: Bool { didSet { defaults.set(translateToEnglish, forKey: "translateToEnglish") } }
     /// Favour the vocabulary and learned English words while recognizing (`HotwordDecoder`).
     @Published var hotwords: Bool { didSet { defaults.set(hotwords, forKey: "hotwords") } }
     /// Read the text around the cursor (`FocusContext`) for the decoder and the correction model.
@@ -278,6 +280,7 @@ final class Preferences: ObservableObject {
         microphone = defaults.string(forKey: "microphone") ?? ""
         vocabulary = defaults.string(forKey: "vocabulary") ?? ""
         correction = defaults.bool(forKey: "correction")
+        translateToEnglish = defaults.bool(forKey: "translateToEnglish")
         hotwords = defaults.object(forKey: "hotwords") as? Bool ?? true
         useContext = defaults.object(forKey: "useContext") as? Bool ?? true
         correctionModel = CorrectionModel(saved: defaults.string(forKey: "correctionModel") ?? "") ?? .recommended

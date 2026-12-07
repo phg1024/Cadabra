@@ -6,6 +6,7 @@ import SwiftUI
 ///                                      (CADABRA_ASR=sherpa: sherpa-onnx's decoding, to compare)
 ///   Cadabra --snapshot <dir> [en|zh]  renders the main views to PNG
 ///   Cadabra --rewrite "<instruction>" ["<selected text>"]   what the rewrite key would do
+///   Cadabra --translate "<recognized text>" [...]   what Translate into English would type
 ///   Cadabra --make-icon <dir.iconset>
 ///   Cadabra --microphones             lists the inputs and the one a recording would use
 ///   Cadabra --record <seconds> <out.wav> [microphone UID]   records like the hotkey does
@@ -21,6 +22,8 @@ enum CommandLineTools {
             MainActor.assumeIsolated { snapshot(into: URL(fileURLWithPath: args[2])) }
         case "--rewrite" where args.count > 2:
             rewrite(instruction: args[2], selection: args.count > 3 ? args[3] : nil)
+        case "--translate" where args.count > 2:
+            translate(Array(args.dropFirst(2)))
         case "--make-icon" where args.count > 2:
             MainActor.assumeIsolated { makeIcon(URL(fileURLWithPath: args[2])) }
         case "--microphones":
@@ -52,6 +55,26 @@ enum CommandLineTools {
             done.signal()
         }
         done.wait()
+        Corrector.shared.shutDown()
+    }
+
+    private static func translate(_ texts: [String]) {
+        do { try Corrector.shared.loadForCommandLine(.recommended) } catch { print("correction model: \(error.localizedDescription)"); exit(1) }
+        let vocabulary = ProcessInfo.processInfo.environment["CADABRA_VOCABULARY"] ?? ""
+        for text in texts {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                let start = Date()
+                do {
+                    let result = try await Corrector.shared.translate(text, vocabulary: vocabulary)
+                    print(String(format: "%.1f s | %@", Date().timeIntervalSince(start), result))
+                } catch {
+                    print(error.localizedDescription)
+                }
+                done.signal()
+            }
+            done.wait()
+        }
         Corrector.shared.shutDown()
     }
 

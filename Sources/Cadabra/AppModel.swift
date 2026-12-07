@@ -405,7 +405,23 @@ final class AppModel: ObservableObject {
                 let learned = LearnedFixes.shared
                 let recognized = learned.apply(RepeatedEnding.fix(transcript.text))
                 var corrected: String?
-                if prefs.correction, !recognized.isEmpty {
+                var translated: String?
+                var untranslated = false
+                if prefs.correction, prefs.translateToEnglish, !recognized.isEmpty {
+                    // Waits for the model even while it loads: the user asked for English.
+                    hud.show(.thinking(t("正在翻译：\(recognized)", "Translating: \(recognized)")))
+                    let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
+                    let began = Date()
+                    do {
+                        try await Corrector.shared.ready()
+                        Corrector.shared.scheduleRest()
+                        translated = try await Corrector.shared.translate(recognized, vocabulary: vocabulary,
+                                                                          learned: learned.hints(for: recognized), context: context)
+                    } catch {
+                        untranslated = true
+                    }
+                    log.notice("recognized in \(Int(transcript.latency * 1000)) ms, translated in \(Int(Date().timeIntervalSince(began) * 1000)) ms\(untranslated ? " (failed, kept as said)" : "")")
+                } else if prefs.correction, !recognized.isEmpty {
                     if Corrector.shared.isReady {
                         let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
                         let began = Date()
@@ -421,13 +437,18 @@ final class AppModel: ObservableObject {
                     log.notice("recognized in \(Int(transcript.latency * 1000)) ms")
                 }
                 guard !Task.isCancelled else { return }
-                let (text, id) = deliver(transcript, text: corrected ?? recognized, to: target, live: typingLive)
-                if prefs.collectTraining, let id {
+                let (text, id) = deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
+                                         live: typingLive, learn: translated == nil)
+                if untranslated, !isRecording {
+                    hud.flash(.message(t("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"), symbol: "exclamationmark.triangle"))
+                }
+                // A translation isn't what was said: no training sample from it.
+                if prefs.collectTraining, translated == nil, let id {
                     TrainingData.shared.add(id: id, audio: samples, recognized: transcript.text, text: text,
                                             label: corrected.map { $0 != recognized } == true ? .modelChanged : .unchanged)
                 }
                 if prefs.saveRecordings {
-                    RecordingArchive.save(samples, recognized: transcript.text, corrected: corrected, typed: text,
+                    RecordingArchive.save(samples, recognized: transcript.text, corrected: translated ?? corrected, typed: text,
                                           language: prefs.language)
                 }
             } catch {
@@ -567,8 +588,9 @@ final class AppModel: ObservableObject {
     @discardableResult
     /// `dictated`: the user's own words (learned from, trailing period setting applied), not a rewrite.
     /// `live`: the words may already be in the field (`LiveTyper`); they are turned into the final text there.
+    /// `learn`: the user's fixes to it are mishearings to learn from (not for a translation).
     private func deliver(_ transcript: Transcript, text recognized: String, to target: TextInjector.Target?, dictated: Bool = true,
-                         live: Bool = false) -> (String, UUID?) {
+                         live: Bool = false, learn: Bool = true) -> (String, UUID?) {
         var text = recognized
         if dictated, prefs.dropTrailingPeriod, let last = text.last, "。.".contains(last) { text.removeLast() }
         guard !text.isEmpty else {
@@ -603,7 +625,7 @@ final class AppModel: ObservableObject {
                 if landed == false, self?.isRecording == false { self?.hud.flash(.done(text, pasted: false)) }
             }
         }
-        if pasted && dictated && prefs.learnFromEdits {
+        if pasted && dictated && learn && prefs.learnFromEdits {
             EditWatcher.shared.begin(typed: text) { [weak self] edited in
                 let fixes = LearnedFixes.shared.learn(typed: text, edited: edited)
                 guard !fixes.isEmpty else { return }

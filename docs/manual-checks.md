@@ -80,6 +80,14 @@ tests. Add a case there when the rules change. What's left for a person is wheth
 - [ ] Nothing selected: "写一句感谢的话" writes at the cursor.
 - [ ] esc while the HUD says it is rewriting: nothing is pasted.
 
+## Translate into English (AppModel, Corrector.translate)
+
+- [ ] The menu's Translate into English switch shows only with correction on, and matches the one in Settings.
+- [ ] On: a Chinese dictation is pasted in English, the HUD says it is translating; English stays as said.
+- [ ] Live typing: the Chinese draft in the field is replaced by the English.
+- [ ] Editing the English right after does not add learned fixes.
+- [ ] Model resting (unused 15 min): the dictation waits for it to load, then comes out in English.
+
 ## Agent key (Agent)
 
 With `examples/echo-agent` running and its plugin chosen in Settings › Agent:

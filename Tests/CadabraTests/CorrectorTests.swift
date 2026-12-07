@@ -90,6 +90,14 @@ struct CorrectorTests {
         #expect(Corrector.cleanRewrite("<文字>改好了</文字>") == "改好了")
     }
 
+    @Test func translationIsEnglishOrNothing() {
+        #expect(Corrector.translation("<think>\n\n</think>\n\n<text>Move tomorrow's meeting to 4 pm.</text>") == "Move tomorrow's meeting to 4 pm.")
+        #expect(Corrector.translation("“Ask Peter to bring the projector.”") == "Ask Peter to bring the projector.")
+        #expect(Corrector.translation("Tell 张伟 the build is green.") == "Tell 张伟 the build is green.")   // a name left as written
+        #expect(Corrector.translation("帮我把明天的会改到四点") == nil)   // not translated
+        #expect(Corrector.translation("   ") == nil)
+    }
+
     @Test func onlyABigModelIsPutToRest() {
         let gb: UInt64 = 1 << 30
         #expect(!Corrector.rests(modelBytes: 36 * gb, memory: 128 * gb))   // Qwen4 on a 128 GB Mac stays

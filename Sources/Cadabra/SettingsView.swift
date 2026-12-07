@@ -154,6 +154,10 @@ private struct GeneralSettings: View {
                         ForEach(CorrectionModel.allCases) { Text($0.title).tag($0) }
                     }
                     CorrectionStatus(choice: prefs.correctionModel)
+                    Toggle(isOn: $prefs.translateToEnglish) {
+                        Text(t("把说的话翻译成英文再输入", "Translate what I say into English"))
+                        Text(t("每句识别完都用这个模型完整翻译成英文，再粘贴；本来就是英文的照原样。每句多花大约半秒。", "Each dictation is translated into English by this model before it is pasted; English stays as it is. Adds about half a second."))
+                    }
                 }
             } header: {
                 Text(t("纠错（实验）", "Correction (experimental)"))
