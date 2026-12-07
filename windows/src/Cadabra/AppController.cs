@@ -269,8 +269,28 @@ internal sealed class AppController : IDisposable
             var transcript = await engine.TranscribeAsync(samples, hotwords, cancel.Token);
             if (cancel.IsCancellationRequested) return;
             var recognized = Learned.Apply(RepeatedEnding.Fix(transcript.Text));
-            string? corrected = null;
-            if (Prefs.Correction && recognized.Length > 0)
+            string? corrected = null, translated = null;
+            bool untranslated = false;
+            if (Prefs.Correction && Prefs.TranslateToEnglish && recognized.Length > 0)
+            {
+                // Waits for the model even while it loads: the user asked for English.
+                hud.ShowWorking(S.T($"正在翻译：{recognized}", $"Translating: {recognized}"));
+                var vocabulary = string.Join(", ", new[] { Prefs.Vocabulary }.Concat(Learned.Terms.Take(30)).Where(s => s.Length > 0));
+                var clock = Stopwatch.StartNew();
+                try
+                {
+                    await Corrector.Shared.ReadyAsync(cancel.Token);
+                    translated = await Corrector.Shared.TranslateAsync(recognized, vocabulary, Learned.HintsFor(recognized), context);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e)
+                {
+                    untranslated = true;
+                    Cadabra.Log.Write($"translation left the text as said: {e.GetType().Name}");
+                }
+                Cadabra.Log.Write($"recognized in {transcript.Latency * 1000:0} ms, translated in {clock.ElapsedMilliseconds} ms");
+            }
+            else if (Prefs.Correction && recognized.Length > 0)
             {
                 if (Corrector.Shared.IsReady)
                 {
@@ -295,7 +315,8 @@ internal sealed class AppController : IDisposable
             }
             if (cancel.IsCancellationRequested) return;
             delivered = true;
-            Deliver(transcript, corrected ?? recognized, target, live: live);
+            Deliver(transcript, translated ?? corrected ?? recognized, target, live: live, learn: translated == null);
+            if (untranslated && !IsRecording) hud.Flash(S.T("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"));
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
@@ -439,7 +460,8 @@ internal sealed class AppController : IDisposable
     /// period setting applied), not a rewrite. <paramref name="live"/>: the words may already be in the field
     /// (<see cref="LiveTyper"/>); they are turned into the final text there.
     /// </summary>
-    void Deliver(Transcript transcript, string text, TextInjector.Target? target, bool dictated = true, bool live = false)
+    /// <summary><paramref name="learn"/>: the user's fixes to it are mishearings to learn from (not for a translation).</summary>
+    void Deliver(Transcript transcript, string text, TextInjector.Target? target, bool dictated = true, bool live = false, bool learn = true)
     {
         if (dictated && Prefs.DropTrailingPeriod && text.Length > 0 && "。.".Contains(text[^1])) text = text[..^1];
         if (text.Length == 0)
@@ -484,7 +506,7 @@ internal sealed class AppController : IDisposable
                 if (landed == false && !IsRecording) hud.Flash(S.T("没能粘贴：已复制，Ctrl+V 粘贴", "Couldn’t paste. Copied: press Ctrl+V"));
             };
             check.Start();
-            if (dictated && Prefs.LearnFromEdits)
+            if (dictated && learn && Prefs.LearnFromEdits)
             {
                 EditWatcher.Shared.Begin(text, edited =>
                 {

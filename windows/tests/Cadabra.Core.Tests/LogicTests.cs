@@ -323,6 +323,16 @@ public class RewriteTests
         Assert.Equal("\"a\" and \"b\"", Corrector.CleanRewrite("\"a\" and \"b\""));   // not one quote around it all
         Assert.Equal("改好了", Corrector.CleanRewrite("<文字>改好了</文字>"));
     }
+
+    [Fact]
+    public void TranslationIsEnglishOrNothing()
+    {
+        Assert.Equal("Move tomorrow's meeting to 4 pm.", Corrector.Translation("<think>\n\n</think>\n\n<text>Move tomorrow's meeting to 4 pm.</text>"));
+        Assert.Equal("Ask Peter to bring the projector.", Corrector.Translation("“Ask Peter to bring the projector.”"));
+        Assert.Equal("Tell 张伟 the build is green.", Corrector.Translation("Tell 张伟 the build is green."));   // a name left as written
+        Assert.Null(Corrector.Translation("帮我把明天的会改到四点"));   // not translated
+        Assert.Null(Corrector.Translation("   "));
+    }
 }
 
 public class CorrectionModelTests

@@ -458,7 +458,10 @@ internal sealed class SettingsWindow : W.Window
             Ui.Row(S.T("用大模型纠错", "Correct with a language model"), null, Ui.Switch(Prefs.Correction, v => { Prefs.Correction = v; Changed(); app.ApplyCorrection(); UpdateFrom(app); }), ""),
             Ui.Row(S.T("模型", "Model"), S.T("Cadabra 按这台电脑的内存推荐。", "Recommended for this computer's memory."),
                    Ui.Choice(Enum.GetValues<CorrectionModel>(), m => m.Title(), Prefs.CorrectionModel, m => { Prefs.CorrectionModel = m; Changed(); app.ApplyCorrection(); UpdateFrom(app); }, 320), ""),
-            stateRow));
+            stateRow,
+            Ui.Row(S.T("把说的话翻译成英文再输入", "Translate what I say into English"),
+                   S.T("每句识别完都用这个模型完整翻译成英文再粘贴；本来就是英文的照原样。也可以在托盘面板里切换。", "Each dictation is translated into English by this model before it is pasted; English stays as it is. Also switchable in the tray panel."),
+                   Ui.Switch(Prefs.TranslateToEnglish, v => { Prefs.TranslateToEnglish = v; Changed(); }), "")));
         var note = Ui.Text(S.T("有显卡时模型跑在显卡上（Vulkan）；显存放不下时，每个字都要用的部分放显卡、其余放内存；没有显卡就用 CPU，会慢一些。纠错超过十几秒没结果就用原文。",
                                "With a graphics card the model runs on it (Vulkan); when it doesn't fit, the part every word uses goes on the card and the rest in memory; without one it uses the CPU, which is slower. If correction takes more than about ten seconds, the text goes in as recognized."), 12, secondary: true);
         note.Margin = new W.Thickness(2, 10, 0, 0);
@@ -651,6 +654,8 @@ internal sealed class TrayPanel : W.Window
     readonly AppController app;
     readonly WC.TextBlock status = Ui.Text("", 12, secondary: true);
     readonly WC.Button toggle;
+    readonly WC.Grid translateRow = new() { Margin = new W.Thickness(2, 12, 0, 0) };
+    readonly WC.Primitives.ToggleButton translate;
     readonly WC.StackPanel recent = new();
     readonly WC.TextBlock note = Ui.Text("", 12, secondary: true);
 
@@ -679,6 +684,16 @@ internal sealed class TrayPanel : W.Window
         toggle.HorizontalAlignment = W.HorizontalAlignment.Stretch;
         toggle.Padding = new W.Thickness(0, 8, 0, 9);
         root.Children.Add(toggle);
+
+        translateRow.ColumnDefinitions.Add(new WC.ColumnDefinition());
+        translateRow.ColumnDefinitions.Add(new WC.ColumnDefinition { Width = W.GridLength.Auto });
+        var translateLabel = Ui.Text(S.T("翻译成英文", "Translate into English"), 13, wrap: false);
+        translateLabel.VerticalAlignment = W.VerticalAlignment.Center;
+        translateRow.Children.Add(translateLabel);
+        translate = Ui.Switch(app.Prefs.TranslateToEnglish, v => { if (app.Prefs.TranslateToEnglish != v) { app.Prefs.TranslateToEnglish = v; app.PrefsChanged(); } });
+        WC.Grid.SetColumn(translate, 1);
+        translateRow.Children.Add(translate);
+        root.Children.Add(translateRow);
 
         var recentTitle = Ui.Text(S.T("最近", "Recent"), 12, strong: true, secondary: true);
         recentTitle.Margin = new W.Thickness(2, 14, 0, 4);
@@ -719,6 +734,8 @@ internal sealed class TrayPanel : W.Window
         status.Text = app.StatusLine;
         toggle.Content = app.IsRecording ? S.T("结束听写", "Finish dictation") : S.T("开始听写", "Start dictation");
         toggle.IsEnabled = app.Model == AppController.ModelState.Ready;
+        translateRow.Visibility = app.Prefs.Correction ? W.Visibility.Visible : W.Visibility.Collapsed;
+        translate.IsChecked = app.Prefs.TranslateToEnglish;
         recent.Children.Clear();
         var entries = app.History.Entries.Take(4).ToList();
         if (entries.Count == 0) recent.Children.Add(Ui.Text(S.T("还没有听写记录。", "Nothing dictated yet."), 13, secondary: true));

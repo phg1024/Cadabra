@@ -120,6 +120,8 @@ public sealed class Preferences
     /// <summary>Names and terms the user says often.</summary>
     public string Vocabulary { get; set; } = "";
     public bool Correction { get; set; }
+    /// <summary>Dictations come out in English: the correction model translates them (Corrector.TranslateAsync).</summary>
+    public bool TranslateToEnglish { get; set; }
     /// <summary>Favour the vocabulary and learned English words while recognizing (HotwordDecoder).</summary>
     public bool Hotwords { get; set; } = true;
     /// <summary>Read the text around the cursor for the decoder and the correction model.</summary>
