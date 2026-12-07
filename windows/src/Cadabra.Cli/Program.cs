@@ -12,6 +12,7 @@ switch (args[0])
     case "transcribe": return await Transcribe(args[1..]);
     case "golden" when args.Length >= 2: return await Golden(args[1], args.Length > 2 ? args[2] : null);
     case "correct" when args.Length >= 2: return await Correct(args[1..]);
+    case "translate" when args.Length >= 2: return await Correct(args[1..], translate: true);
     case "key" when args.Length >= 2:
         foreach (var text in args[1..]) Console.WriteLine($"{text}\t{Phonetic.Key(text)}");
         return 0;
@@ -24,6 +25,7 @@ static int Usage()
         cadabra-cli transcribe [--hotwords "a, b"] [--language auto|zh|en|yue|ja|ko] files.wav...
         cadabra-cli golden tests/golden.json [model dir]   compare with the Mac version's transcripts
         cadabra-cli correct "text" [--vocabulary "a, b"]    run the correction model (CADABRA_LLM_MODEL=path.gguf)
+        cadabra-cli translate "text" [--vocabulary "a, b"]  what Translate into English would type (same model)
         cadabra-cli key text...                             the sound-alike key
         The SenseVoice model: CADABRA_MODEL_DIR, or the model folder next to the program.
         """);
@@ -89,7 +91,7 @@ static async Task<int> Golden(string goldenPath, string? modelDir)
     return failed == 0 ? 0 : 1;
 }
 
-static async Task<int> Correct(string[] arguments)
+static async Task<int> Correct(string[] arguments, bool translate = false)
 {
     var rest = arguments.ToList();
     var vocabulary = Option(rest, "--vocabulary") ?? "";
@@ -104,7 +106,8 @@ static async Task<int> Correct(string[] arguments)
         clock.Restart();
         try
         {
-            var fixedText = await Corrector.Shared.CorrectAsync(text, vocabulary, keep: Preferences.TermsIn(vocabulary));
+            var fixedText = translate ? await Corrector.Shared.TranslateAsync(text, vocabulary)
+                                      : await Corrector.Shared.CorrectAsync(text, vocabulary, keep: Preferences.TermsIn(vocabulary));
             Console.WriteLine($"{clock.ElapsedMilliseconds} ms | {text} -> {fixedText}");
         }
         catch (Exception e)
