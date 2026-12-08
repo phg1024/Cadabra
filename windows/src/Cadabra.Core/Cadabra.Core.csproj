@@ -15,4 +15,17 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Cadabra.Core.Tests" />
   </ItemGroup>
+  <!-- The shared core (Rust, core/ at the top of the repository): cargo builds cadabra_core.dll before this project,
+       and it goes next to every app and test that uses this one. Needs Rust (rustup, with the MSVC toolchain).
+       Paths under the builder's home folder stay out of the DLL (panic messages carry source paths). -->
+  <PropertyGroup>
+    <RustCoreDir>$(MSBuildThisFileDirectory)..\..\..\core</RustCoreDir>
+  </PropertyGroup>
+  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">
+    <Exec Command="set &quot;RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~&quot; &amp;&amp; cargo build --release --quiet --manifest-path &quot;$(RustCoreDir)\Cargo.toml&quot;" />
+  </Target>
+  <ItemGroup>
+    <None Include="$(RustCoreDir)\target\release\cadabra_core.dll" Link="cadabra_core.dll" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,114 @@
+//! The C interface both apps call. Each state machine is an opaque handle; an event goes in as a JSON string
+//! and the answer comes back as one, which the caller gives back to `cadabra_free_string`. JSON keeps the
+//! boundary free of struct layouts that Rust, Swift and C# would each have to get right.
+//!
+//! Nothing here may unwind into the caller: a panic becomes `{"error": "..."}`.
+
+use std::ffi::{CStr, CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::keys::{Event, KeyMachine, Trigger};
+
+fn reply(value: Value) -> *mut c_char {
+    // serde_json never puts a NUL in its output (it escapes U+0000), so this can't fail.
+    CString::new(value.to_string())
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+fn error(message: impl Into<String>) -> *mut c_char {
+    reply(json!({ "error": message.into() }))
+}
+
+/// Runs `body` on the request text; malformed input, a null pointer or a panic come back as `{"error": ...}`.
+fn guarded(
+    request: *const c_char,
+    body: impl FnOnce(&str) -> Result<Value, String>,
+) -> *mut c_char {
+    if request.is_null() {
+        return error("null request");
+    }
+    // SAFETY: the caller passes a NUL-terminated string that stays valid for this call.
+    let text = match unsafe { CStr::from_ptr(request) }.to_str() {
+        Ok(text) => text,
+        Err(_) => return error("request is not UTF-8"),
+    };
+    match catch_unwind(AssertUnwindSafe(|| body(text))) {
+        Ok(Ok(value)) => reply(value),
+        Ok(Err(message)) => error(message),
+        Err(_) => error("internal error"),
+    }
+}
+
+/// The core's version, for the logs. Static: don't free it.
+#[unsafe(no_mangle)]
+pub extern "C" fn cadabra_core_version() -> *const c_char {
+    static VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
+    VERSION.as_ptr().cast()
+}
+
+/// Frees a string this library returned. Null is fine.
+///
+/// # Safety
+/// `s` must come from this library and not have been freed already.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_free_string(s: *mut c_char) {
+    if !s.is_null() {
+        // SAFETY: made by CString::into_raw in `reply`, freed once.
+        drop(unsafe { CString::from_raw(s) });
+    }
+}
+
+// MARK: - The dictation keys
+
+pub struct Keys(KeyMachine);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cadabra_keys_new() -> *mut Keys {
+    Box::into_raw(Box::new(Keys(KeyMachine::new())))
+}
+
+/// # Safety
+/// `keys` must come from `cadabra_keys_new` and not have been freed already. Null is fine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_keys_free(keys: *mut Keys) {
+    if !keys.is_null() {
+        // SAFETY: made by Box::into_raw in `cadabra_keys_new`, freed once.
+        drop(unsafe { Box::from_raw(keys) });
+    }
+}
+
+#[derive(Deserialize)]
+struct KeysRequest {
+    event: Event,
+    trigger: Trigger,
+    /// Seconds on a clock that only goes forward.
+    now: f64,
+}
+
+/// Handles one event: `{"event": {"type": "down", "mode": "dictate"}, "trigger": "auto", "now": 12.5}`.
+/// Answers `{"action": {"type": "start", "mode": "dictate", "latched": false}, "phase": {"type": "recording", ...}}`.
+///
+/// # Safety
+/// `keys` must come from `cadabra_keys_new`; `request` must be a NUL-terminated string. The answer goes back to
+/// `cadabra_free_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_keys_handle(
+    keys: *mut Keys,
+    request: *const c_char,
+) -> *mut c_char {
+    if keys.is_null() {
+        return error("null handle");
+    }
+    // SAFETY: a live handle from `cadabra_keys_new`; the apps call it from one thread at a time.
+    let keys = unsafe { &mut *keys };
+    guarded(request, |text| {
+        let request: KeysRequest =
+            serde_json::from_str(text).map_err(|e| format!("bad request: {e}"))?;
+        let action = keys.0.handle(request.event, request.trigger, request.now);
+        Ok(json!({ "action": action, "phase": keys.0.phase }))
+    })
+}

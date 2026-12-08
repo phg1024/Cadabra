@@ -1,0 +1,62 @@
+# The shared core (Rust)
+
+Cadabra's Mac app (Swift) and Windows app (C#) carry the same logic twice: the dictation keys, what happens to a
+dictation from the key press to the text in the field, learned fixes, text diffs, the phonetic match, the hotword
+decoder, the corrector's prompts and checks. When the two copies drift, the apps behave differently. In 1.5.10, a
+dictation came out twice on the Mac but not on Windows. That logic moves, one piece at a time, into one Rust
+library that both apps call.
+
+What stays native: everything that talks to the system. That covers global hotkeys, reading the focused field
+(Accessibility / UI Automation), the clipboard, synthetic keys, audio, and the windows (the bar, the menu, the
+settings). The speech and language models stay in the C/C++ libraries both apps already share (sherpa-onnx,
+onnxruntime, llama.cpp).
+
+## Shape: events in, actions out
+
+The core never touches the keyboard, the field or the clock. The app tells it what happened (a key went down, a
+partial transcript came in, the field shows this before the caret, it is now t seconds) and it answers what to do
+(open the microphone, delete 3 characters and insert these, leave the field alone and copy the text). The app then
+does exactly that. So the core runs in tests on its own, and both apps run the same scenario files:
+
+- `Tests/key-sequences.json`: the dictation keys (exists since 1.3, already shared).
+- `Tests/dictation-scenarios.json` (new): a dictation's life, including two dictations at once, cancelling,
+  focus moving, and a field that doesn't show what was typed.
+
+## Each dictation owns its state
+
+A dictation gets an id when its recording starts. Everything about it lives in its own record in the core:
+
+- whether its words are typed into the field as they come;
+- what it typed there;
+- since when the field hasn't shown that;
+- where it is in its life: recording, recognizing, delivered, or cancelled.
+
+The next recording can't change any of it. The app passes the id with every event about that dictation.
+
+## Interface
+
+A plain C ABI, the way both apps already call sherpa-onnx and llama.cpp:
+
+- an opaque handle per state machine (`cadabra_keys_new`, `cadabra_keys_free`, ...);
+- an event goes in as a small JSON string, the action comes back as a JSON string (`cadabra_free_string`).
+
+JSON keeps the boundary free of struct-layout bugs between Rust, Swift and C#. These calls happen a few times per
+second at most.
+
+- Mac: a static library (`libcadabra_core.a`, arm64) linked into the app, with a module map like `CLlama`.
+- Windows: `cadabra_core.dll` (x86_64-pc-windows-msvc) next to `Cadabra.exe`, called through P/Invoke.
+
+`build.sh` and the Windows CI build it with cargo before the apps.
+
+## Order
+
+1. The crate, the build on both sides, and `KeyMachine`, which has the shared test file. This proves the whole
+   path; then the Swift and C# KeyMachines go.
+2. The dictation's life: the per-dictation records and the live-typing decisions (`LiveTyper`'s rules: check before
+   deleting, wait for a paste to land, give up after 2 s, leave the field alone at the end). Then the scattered state
+   in `AppModel` / `AppController` goes.
+3. Pure text logic, each with the existing tests on both sides: `TextDiff`, `LearnedFixes`, `Phonetic`,
+   `FocusContext`, `RepeatedEnding`, the corrector's prompts and output checks, the hotword decoder.
+
+Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
+removed.

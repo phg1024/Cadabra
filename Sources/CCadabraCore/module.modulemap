@@ -1,0 +1,5 @@
+module CCadabraCore [system] {
+    header "../../core/include/cadabra_core.h"
+    link "cadabra_core"
+    export *
+}

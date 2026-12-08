@@ -16,6 +16,10 @@ MODEL=models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
 [ -f "$MODEL/model.int8.onnx" ] || { echo "missing $MODEL/model.int8.onnx: run ./fetch-deps.sh"; exit 1; }
 [ -f Vendor/llama/lib/libllama.a ] || { echo "missing Vendor/llama: run ./fetch-deps.sh"; exit 1; }
 
+# The shared core (Rust): a static library the app links.
+[ "${SKIP_TESTS:-}" = 1 ] || TEST=1 core/build-mac.sh
+[ "${SKIP_TESTS:-}" = 1 ] && core/build-mac.sh
+
 [ "${SKIP_TESTS:-}" = 1 ] || swift test --quiet
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/Cadabra"

@@ -47,7 +47,8 @@ Files: settings, history and learned fixes in `%APPDATA%\Cadabra`; downloaded mo
 
 ## Building
 
-Needs the .NET 10 SDK and PowerShell 7.
+Needs the .NET 10 SDK, PowerShell 7, and Rust (rustup with the MSVC toolchain) for the shared core in `core/`
+at the top of the repository: building `Cadabra.Core` runs cargo and puts `cadabra_core.dll` next to the app.
 
 ```powershell
 ./windows/fetch-deps.ps1            # the speech model and llama.cpp into windows/deps
@@ -55,8 +56,8 @@ dotnet test windows/tests/Cadabra.Core.Tests
 dotnet publish windows/src/Cadabra -c Release -o out/app
 ```
 
-`src/Cadabra.Core` is plain .NET (speech, the hotword decoder, correction, learning) and its tests run on
-any system; `src/Cadabra` is the Windows app (tray, keyboard hook, microphone, typing); `src/Cadabra.Cli`
+`src/Cadabra.Core` is plain .NET (speech, the hotword decoder, correction, learning) plus the calls into the
+shared core (see [docs/rust-core.md](../docs/rust-core.md)); `src/Cadabra` is the Windows app (tray, keyboard hook, microphone, typing); `src/Cadabra.Cli`
 transcribes files and runs the correction model from the command line.
 
 ## How it's tested

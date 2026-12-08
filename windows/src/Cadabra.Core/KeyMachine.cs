@@ -1,13 +1,15 @@
+using System.Text.Json.Nodes;
+
 namespace Cadabra;
 
 /// <summary>What a recording is for: dictation, or an instruction for rewriting the selection (the rewrite key).</summary>
 public enum DictationMode { Dictate, Rewrite }
 
 /// <summary>
-/// The rules for the dictation keys, in one place: which press starts, finishes, latches or drops a recording.
-/// It only decides; AppController does what it says (opens the microphone, shows the bar). Time comes in from
-/// outside, so the rules can be tested without a keyboard: the cases are in Tests/key-sequences.json, shared
-/// with the Mac version (KeyMachine.swift), and the two must agree.
+/// The rules for the dictation keys: which press starts, finishes, latches or drops a recording. They live in the
+/// shared core (core/src/keys.rs), which the Mac version calls too; this is the app's view of it. It only decides;
+/// AppController does what it says (opens the microphone, shows the bar). Time comes in from outside, so the rules
+/// can be tested without a keyboard: the cases are in Tests/key-sequences.json.
 /// <code>
 /// idle ──down──▶ arming ──armed (0.12 s later)──▶ recording, held
 ///                  │ up before that: a tap ──────▶ recording, latched (not with push to talk)
@@ -18,7 +20,7 @@ public enum DictationMode { Dictate, Rewrite }
 /// recording ──MicLive (the first sound from the microphone)──▶ live (the Mac turns music down)
 /// </code>
 /// </summary>
-public sealed class KeyMachine
+public sealed class KeyMachine : IDisposable
 {
     public enum PhaseKind { Idle, Arming, Recording }
 
@@ -85,79 +87,71 @@ public sealed class KeyMachine
         public static readonly Action None = new(ActionKind.None);
     }
 
+    /// <summary>The same as the core's (keys.rs): the app sends Armed this long after Arm.</summary>
     public static readonly TimeSpan ArmDelay = TimeSpan.FromSeconds(0.12);
-    /// <summary>A press shorter than this (with Adaptive) is a tap: recording keeps going after the release.</summary>
-    public static readonly TimeSpan HoldThreshold = TimeSpan.FromSeconds(0.35);
-    /// <summary>
-    /// Another key this soon after the dictation key means it was a modifier (Alt+Tab) and the recording is
-    /// dropped. Later ones are the user doing something else while talking.
-    /// </summary>
-    public static readonly TimeSpan ChordWindow = TimeSpan.FromSeconds(0.5);
+
+    IntPtr core = CoreLib.cadabra_keys_new();
 
     public Phase State { get; private set; } = Phase.Idle;
     public bool IsRecording => State.Kind == PhaseKind.Recording;
 
     public Action Handle(Event e, TriggerMode trigger, DateTime now)
     {
-        var s = State;
-        switch (s.Kind, e.Kind)
-        {
-            case (PhaseKind.Idle, EventKind.Down):
-                State = new(PhaseKind.Arming, e.Mode, trigger, PressedAt: now);
-                return new(ActionKind.Arm);
-            case (PhaseKind.Arming, EventKind.Armed):
-            {
-                bool latched = s.Trigger == TriggerMode.Toggle;
-                State = new(PhaseKind.Recording, s.Mode, Latched: latched, Held: true, PressedAt: s.PressedAt);
-                return new(ActionKind.Start, s.Mode, latched);
-            }
-            case (PhaseKind.Arming, EventKind.Up) when e.Mode == s.Mode:
-                // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-                if (s.Trigger == TriggerMode.PushToTalk) { State = Phase.Idle; return new(ActionKind.Disarm); }
-                State = new(PhaseKind.Recording, s.Mode, Latched: true, PressedAt: now);
-                return new(ActionKind.Start, s.Mode, Latched: true);
-            case (PhaseKind.Arming, EventKind.Chord or EventKind.Cancel or EventKind.CancelSilently or EventKind.StartFailed):
-                State = Phase.Idle;
-                return new(ActionKind.Disarm);
-            case (PhaseKind.Idle or PhaseKind.Arming, EventKind.Toggle):
-                State = new(PhaseKind.Recording, DictationMode.Dictate, Latched: true, PressedAt: now);
-                return new(ActionKind.Start, DictationMode.Dictate, Latched: true);
-
-            case (PhaseKind.Recording, EventKind.Down) when e.Mode == s.Mode:
-                // Held-to-talk never sees a second press, unless the release went missing: stop then too.
-                State = Phase.Idle;
-                return new(ActionKind.Stop, MissedRelease: s.Held);
-            case (PhaseKind.Recording, EventKind.Up) when e.Mode == s.Mode && s.Held:
-                switch (trigger)
-                {
-                    case TriggerMode.PushToTalk:
-                        State = Phase.Idle;
-                        return new(ActionKind.Stop);
-                    case TriggerMode.Toggle:
-                        State = s with { Held = false };
-                        return Action.None;
-                    default:
-                        if (now - s.PressedAt >= HoldThreshold) { State = Phase.Idle; return new(ActionKind.Stop); }
-                        State = s with { Held = false, Latched = true };   // a tap: keep listening until the next press
-                        return new(ActionKind.Latch);
-                }
-            case (PhaseKind.Recording, EventKind.Chord) when s.Held && now - s.PressedAt < ChordWindow:
-                State = Phase.Idle;
-                return new(ActionKind.Cancel, Silently: true);
-            case (PhaseKind.Recording, EventKind.Toggle or EventKind.Finish):
-                State = Phase.Idle;
-                return new(ActionKind.Stop);
-            case (PhaseKind.Recording, EventKind.Cancel or EventKind.CancelSilently):
-                State = Phase.Idle;
-                return new(ActionKind.Cancel, Silently: e.Kind == EventKind.CancelSilently);
-            case (PhaseKind.Recording, EventKind.StartFailed):
-                State = Phase.Idle;
-                return Action.None;
-            case (PhaseKind.Recording, EventKind.MicLive) when !s.Live:
-                State = s with { Live = true };
-                return new(ActionKind.Live);
-            default:
-                return Action.None;
-        }
+        var request = new JsonObject { ["event"] = Json(e), ["trigger"] = Name(trigger), ["now"] = Seconds(now) };
+        var answer = CoreLib.Call(request, bytes => CoreLib.cadabra_keys_handle(core, bytes));
+        if (answer?["action"] is not JsonObject action || answer["phase"] is not JsonObject phase) return Action.None;
+        State = ToPhase(phase, now.Kind);
+        return ToAction(action);
     }
+
+    public void Dispose()
+    {
+        if (core != IntPtr.Zero) CoreLib.cadabra_keys_free(core);
+        core = IntPtr.Zero;
+        GC.SuppressFinalize(this);
+    }
+
+    ~KeyMachine() { if (core != IntPtr.Zero) CoreLib.cadabra_keys_free(core); }
+
+    // JSON, as the core reads and writes it.
+
+    static double Seconds(DateTime t) => t.Ticks / (double)TimeSpan.TicksPerSecond;
+    static DateTime Time(double seconds, DateTimeKind kind) => new((long)Math.Round(seconds * TimeSpan.TicksPerSecond), kind);
+
+    static string Name(DictationMode mode) => mode == DictationMode.Rewrite ? "rewrite" : "dictate";
+    static DictationMode Mode(JsonNode? node) => node?.GetValue<string>() == "rewrite" ? DictationMode.Rewrite : DictationMode.Dictate;
+    static string Name(TriggerMode trigger) => trigger switch { TriggerMode.PushToTalk => "pushToTalk", TriggerMode.Toggle => "toggle", _ => "auto" };
+    static TriggerMode Trigger(JsonNode? node) => node?.GetValue<string>() switch { "pushToTalk" => TriggerMode.PushToTalk, "toggle" => TriggerMode.Toggle, _ => TriggerMode.Auto };
+    static bool Flag(JsonNode? node) => node?.GetValue<bool>() ?? false;
+
+    static JsonObject Json(Event e) => e.Kind switch
+    {
+        EventKind.Down => new() { ["type"] = "down", ["mode"] = Name(e.Mode) },
+        EventKind.Up => new() { ["type"] = "up", ["mode"] = Name(e.Mode) },
+        EventKind.Cancel => new() { ["type"] = "cancel", ["silently"] = false },
+        EventKind.CancelSilently => new() { ["type"] = "cancel", ["silently"] = true },
+        EventKind.StartFailed => new() { ["type"] = "startFailed" },
+        EventKind.MicLive => new() { ["type"] = "micLive" },
+        var kind => new() { ["type"] = kind.ToString().ToLowerInvariant() },   // chord, armed, toggle, finish
+    };
+
+    static Action ToAction(JsonObject a) => a["type"]?.GetValue<string>() switch
+    {
+        "arm" => new(ActionKind.Arm),
+        "disarm" => new(ActionKind.Disarm),
+        "start" => new(ActionKind.Start, Mode(a["mode"]), Latched: Flag(a["latched"])),
+        "stop" => new(ActionKind.Stop, MissedRelease: Flag(a["missedRelease"])),
+        "cancel" => new(ActionKind.Cancel, Silently: Flag(a["silently"])),
+        "latch" => new(ActionKind.Latch),
+        "live" => new(ActionKind.Live),
+        _ => Action.None,
+    };
+
+    static Phase ToPhase(JsonObject p, DateTimeKind kind) => p["type"]?.GetValue<string>() switch
+    {
+        "arming" => new(PhaseKind.Arming, Mode(p["mode"]), Trigger(p["trigger"]), PressedAt: Time(p["pressedAt"]!.GetValue<double>(), kind)),
+        "recording" => new(PhaseKind.Recording, Mode(p["mode"]), Latched: Flag(p["latched"]), Held: Flag(p["held"]),
+                           PressedAt: Time(p["pressedAt"]!.GetValue<double>(), kind), Live: Flag(p["live"])),
+        _ => Phase.Idle,
+    };
 }

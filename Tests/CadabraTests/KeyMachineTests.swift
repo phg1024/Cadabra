@@ -24,7 +24,7 @@ struct KeyMachineTests {
     @Test(arguments: cases) func sequence(_ c: Case) throws {
         let trigger = try #require(TriggerMode(rawValue: c.trigger))
         let start = Date(timeIntervalSinceReferenceDate: 0)
-        var keys = KeyMachine()
+        let keys = KeyMachine()
         for step in c.steps {
             let event = try #require(Self.event(step.event), "unknown event \(step.event)")
             let action = keys.handle(event, trigger: trigger, at: start.addingTimeInterval(step.t))

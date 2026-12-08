@@ -78,7 +78,7 @@ Cadabra（1.2 之前叫 MyWisper）是 macOS 菜单栏上的语音输入工具�
 
 ## 从源码构建
 
-需要 Apple 芯片的 Mac，装好 Xcode（或 Command Line Tools）。
+需要 Apple 芯片的 Mac，装好 Xcode（或 Command Line Tools），以及 Rust（`brew install rustup && rustup default stable`），用来编译 `core/` 里两个版本共用的核心。
 
 ```bash
 git clone https://github.com/phg1024/Cadabra.git && cd Cadabra

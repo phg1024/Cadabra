@@ -1,0 +1,21 @@
+[package]
+name = "cadabra-core"
+version = "0.1.0"
+edition = "2024"
+description = "Cadabra's shared logic: what the Mac and Windows apps decide the same way."
+license = "MIT"
+publish = false
+
+[lib]
+name = "cadabra_core"
+# staticlib: linked into the Mac app; cdylib: cadabra_core.dll next to Cadabra.exe; rlib: the Rust tests.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

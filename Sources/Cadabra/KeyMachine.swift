@@ -1,13 +1,14 @@
+import CCadabraCore
 import Foundation
 
 /// What a recording is for: dictation, an instruction for rewriting the selection (the rewrite key),
 /// or a request for the agent (the agent key).
 enum DictationMode: String { case dictate, rewrite, agent }
 
-/// The rules for the dictation keys, in one place: which press starts, finishes, latches or drops a
-/// recording. It only decides; `AppModel` does what it says (opens the microphone, shows the bar).
-/// Time comes in from outside, so the rules can be tested without a keyboard: the cases are in
-/// Tests/key-sequences.json, shared with the Windows version.
+/// The rules for the dictation keys: which press starts, finishes, latches or drops a recording. They live in
+/// the shared core (core/src/keys.rs), which the Windows version calls too; this is the app's view of it.
+/// It only decides; `AppModel` does what it says (opens the microphone, shows the bar). Time comes in from
+/// outside, so the rules can be tested without a keyboard: the cases are in Tests/key-sequences.json.
 ///
 ///     idle ──down──▶ arming (the microphone opens) ──armed (0.12 s later)──▶ recording, held
 ///                      │ up before that: a tap ──────▶ recording, latched (not with push to talk)
@@ -17,7 +18,7 @@ enum DictationMode: String { case dictate, rewrite, agent }
 ///     recording ──down again──▶ stop      ──chord within 0.5 s of the press──▶ dropped silently
 ///     recording ──micLive (the first sound from the microphone)──▶ live: music turned down, the bar shows
 ///     leaving recording, however it ends ──▶ music back up (`AppModel.send`)
-struct KeyMachine: Equatable {
+final class KeyMachine {
     struct Recording: Equatable {
         var mode: DictationMode
         /// Keeps going after the key is released; the next press ends it.
@@ -69,80 +70,79 @@ struct KeyMachine: Equatable {
         case live
     }
 
+    /// The same as the core's (keys.rs): the app schedules `.armed` this long after `.arm`.
     static let armDelay: TimeInterval = 0.12
-    /// A press shorter than this (with Adaptive) is a tap: recording keeps going after the release.
-    static let holdThreshold: TimeInterval = 0.35
-    /// Another key or a click this soon after the dictation key means it was a modifier (⌥E, ⌥-click)
-    /// and the recording is dropped. Later ones are the user doing something else while talking.
-    static let chordWindow: TimeInterval = 0.5
 
+    private let core = cadabra_keys_new()
     private(set) var phase = Phase.idle
+
+    deinit { cadabra_keys_free(core) }
 
     var isRecording: Bool { if case .recording = phase { true } else { false } }
     var recording: Recording? { if case .recording(let r) = phase { r } else { nil } }
 
-    mutating func handle(_ event: Event, trigger: TriggerMode, at now: Date) -> Action {
-        switch (phase, event) {
-        case (.idle, .down(let mode)):
-            phase = .arming(mode, trigger, pressedAt: now)
-            return .arm
-        case (.arming(let mode, let armedTrigger, let pressedAt), .armed):
-            phase = .recording(Recording(mode: mode, latched: armedTrigger == .toggle, held: true, pressedAt: pressedAt))
-            return .start(mode, latched: armedTrigger == .toggle)
-        case (.arming(let mode, let armedTrigger, _), .up(let released)) where released == mode:
-            // Released before the microphone opened: a quick tap, which starts a hands-free recording.
-            guard armedTrigger != .pushToTalk else { phase = .idle; return .disarm }
-            phase = .recording(Recording(mode: mode, latched: true, held: false, pressedAt: now))
-            return .start(mode, latched: true)
-        case (.arming, .chord), (.arming, .cancel), (.arming, .startFailed):
-            phase = .idle
-            return .disarm
-        case (.idle, .toggle), (.arming, .toggle):
-            phase = .recording(Recording(mode: .dictate, latched: true, held: false, pressedAt: now))
-            return .start(.dictate, latched: true)
+    func handle(_ event: Event, trigger: TriggerMode, at now: Date) -> Action {
+        let request: [String: Any] = ["event": event.json, "trigger": trigger.rawValue, "now": now.timeIntervalSinceReferenceDate]
+        guard let answer = Core.call(request, { cadabra_keys_handle(core, $0) }),
+              let action = Action(json: answer["action"]), let phase = Phase(json: answer["phase"]) else { return .none }
+        self.phase = phase
+        return action
+    }
+}
 
-        case (.recording(let r), .down(let pressed)) where pressed == r.mode:
-            // Held-to-talk never sees a second press, unless the release went missing: stop then too,
-            // rather than leaving only esc.
-            phase = .idle
-            return .stop(missedRelease: r.held)
-        case (.recording(var r), .up(let released)) where released == r.mode && r.held:
-            r.held = false
-            switch trigger {
-            case .pushToTalk:
-                phase = .idle
-                return .stop(missedRelease: false)
-            case .toggle:
-                phase = .recording(r)
-                return .none
-            case .auto:
-                if now.timeIntervalSince(r.pressedAt) >= Self.holdThreshold {
-                    phase = .idle
-                    return .stop(missedRelease: false)
-                }
-                r.latched = true   // a tap: keep listening until the next press
-                phase = .recording(r)
-                return .latch
-            }
-        case (.recording(let r), .chord) where r.held && now.timeIntervalSince(r.pressedAt) < Self.chordWindow:
-            phase = .idle
-            return .cancel(silently: true)
-        case (.recording, .toggle), (.recording, .finish):
-            phase = .idle
-            return .stop(missedRelease: false)
-        case (.recording, .cancel(let silently)):
-            phase = .idle
-            return .cancel(silently: silently)
-        case (.recording, .startFailed):
-            phase = .idle
-            return .none
-        case (.recording(var r), .micLive) where !r.live:
-            r.live = true
-            phase = .recording(r)
-            return .live
+// MARK: - JSON, as the core reads and writes it
 
-        default:
-            return .none
+private extension KeyMachine.Event {
+    var json: [String: Any] {
+        switch self {
+        case .down(let mode): ["type": "down", "mode": mode.rawValue]
+        case .up(let mode): ["type": "up", "mode": mode.rawValue]
+        case .chord: ["type": "chord"]
+        case .armed: ["type": "armed"]
+        case .toggle: ["type": "toggle"]
+        case .finish: ["type": "finish"]
+        case .cancel(let silently): ["type": "cancel", "silently": silently]
+        case .startFailed: ["type": "startFailed"]
+        case .micLive: ["type": "micLive"]
+        }
+    }
+}
+
+private extension KeyMachine.Action {
+    init?(json: Any?) {
+        guard let json = json as? [String: Any], let type = json["type"] as? String else { return nil }
+        let mode = (json["mode"] as? String).flatMap(DictationMode.init(rawValue:))
+        switch type {
+        case "none": self = .none
+        case "arm": self = .arm
+        case "disarm": self = .disarm
+        case "start":
+            guard let mode, let latched = json["latched"] as? Bool else { return nil }
+            self = .start(mode, latched: latched)
+        case "stop": self = .stop(missedRelease: json["missedRelease"] as? Bool ?? false)
+        case "cancel": self = .cancel(silently: json["silently"] as? Bool ?? false)
+        case "latch": self = .latch
+        case "live": self = .live
+        default: return nil
+        }
+    }
+}
+
+private extension KeyMachine.Phase {
+    init?(json: Any?) {
+        guard let json = json as? [String: Any], let type = json["type"] as? String else { return nil }
+        let mode = (json["mode"] as? String).flatMap(DictationMode.init(rawValue:))
+        let pressedAt = (json["pressedAt"] as? Double).map(Date.init(timeIntervalSinceReferenceDate:))
+        switch type {
+        case "idle": self = .idle
+        case "arming":
+            guard let mode, let pressedAt, let trigger = (json["trigger"] as? String).flatMap(TriggerMode.init(rawValue:)) else { return nil }
+            self = .arming(mode, trigger, pressedAt: pressedAt)
+        case "recording":
+            guard let mode, let pressedAt, let latched = json["latched"] as? Bool, let held = json["held"] as? Bool else { return nil }
+            self = .recording(KeyMachine.Recording(mode: mode, latched: latched, held: held, pressedAt: pressedAt,
+                                                   live: json["live"] as? Bool ?? false))
+        default: return nil
         }
     }
 }

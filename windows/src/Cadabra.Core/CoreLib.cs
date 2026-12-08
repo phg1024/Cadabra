@@ -1,0 +1,44 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Cadabra;
+
+/// <summary>
+/// Calls into the shared core (Rust, core/ at the top of the repository; cadabra_core.dll next to the app): a JSON
+/// request in, a JSON answer out. The Mac version makes the same calls, so both decide the same way.
+/// See docs/rust-core.md.
+/// </summary>
+internal static class CoreLib
+{
+    const string Dll = "cadabra_core";
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr cadabra_core_version();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void cadabra_free_string(IntPtr s);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_keys_new();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_keys_free(IntPtr keys);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_keys_handle(IntPtr keys, byte[] request);
+
+    public static string Version => Marshal.PtrToStringUTF8(cadabra_core_version()) ?? "?";
+
+    /// <summary>Null when the core didn't understand the request (logged): a bug, never the user's doing.</summary>
+    public static JsonObject? Call(JsonObject request, Func<byte[], IntPtr> function)
+    {
+        var bytes = Encoding.UTF8.GetBytes(request.ToJsonString() + "\0");
+        var answer = function(bytes);
+        if (answer == IntPtr.Zero) return null;
+        try
+        {
+            var reply = JsonNode.Parse(Marshal.PtrToStringUTF8(answer) ?? "") as JsonObject;
+            if (reply?["error"] is JsonNode error)
+            {
+                Log.Write($"core: {error.GetValue<string>()}");
+                return null;
+            }
+            return reply;
+        }
+        catch (JsonException) { return null; }
+        finally { cadabra_free_string(answer); }
+    }
+}

@@ -78,7 +78,7 @@ Requires macOS 15 or later on Apple silicon (M1 or newer).
 
 ## Build from source
 
-Needs Xcode (or the Command Line Tools) on an Apple silicon Mac.
+Needs Xcode (or the Command Line Tools) on an Apple silicon Mac, and Rust (`brew install rustup && rustup default stable`) for the shared core in `core/`.
 
 ```bash
 git clone https://github.com/phg1024/Cadabra.git && cd Cadabra
@@ -88,7 +88,7 @@ git clone https://github.com/phg1024/Cadabra.git && cd Cadabra
 
 The first build creates a self-signed code signing certificate in `.signing/` (not in git). macOS ties the Microphone and Accessibility permissions to that certificate, so later builds keep them. Don't delete it.
 
-Tests: `swift test` (a few seconds; `build.sh` runs it first). `CADABRA_LLM_TESTS=1 swift test` also runs the correction model on cases it got wrong before (needs a model downloaded in Settings). What can't be tested automatically (the hotkey, pasting, microphones) is in [docs/manual-checks.md](docs/manual-checks.md).
+Tests: `swift test` (a few seconds; `build.sh` runs it first, after building the core with `core/build-mac.sh`, which runs the core's own tests with `TEST=1`). `CADABRA_LLM_TESTS=1 swift test` also runs the correction model on cases it got wrong before (needs a model downloaded in Settings). What can't be tested automatically (the hotkey, pasting, microphones) is in [docs/manual-checks.md](docs/manual-checks.md).
 
 Other tools: `Cadabra --transcribe a.wav [--language zh]` transcribes files; `Cadabra --snapshot <dir> [en|zh]` renders the UI to PNGs. `./release.sh 1.0.0` makes a release DMG (notarized when a Developer ID certificate is available).
 

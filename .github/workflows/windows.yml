@@ -3,9 +3,9 @@ name: Windows
 on:
   push:
     branches: [main, windows]
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'core/**', 'Tests/key-sequences.json', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'core/**', 'Tests/key-sequences.json', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,13 @@ jobs:
             windows/deps/*.zip
             windows/deps/test-model.gguf
           key: deps-${{ hashFiles('windows/fetch-deps.ps1') }}
+
+      - name: Rust for the shared core
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo --version
+          cargo test --quiet --manifest-path core/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Fetch the model and llama.cpp
         run: ./windows/fetch-deps.ps1 -TestModel
