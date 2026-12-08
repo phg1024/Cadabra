@@ -3,9 +3,9 @@ name: Windows
 on:
   push:
     branches: [main, windows]
-    paths: ['windows/**', 'core/**', 'Tests/key-sequences.json', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'core/**', 'Tests/*.json', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['windows/**', 'core/**', 'Tests/key-sequences.json', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'core/**', 'Tests/*.json', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
