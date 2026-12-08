@@ -53,6 +53,33 @@ internal static class Uia
         return null;
     }) is { } t ? (t.Item1, t.Item2) : null;
 
+    /// <summary>What the field shows just before its caret, against what Cadabra typed there.</summary>
+    public enum CaretCheck
+    {
+        /// <summary>Nothing is selected and the typed words sit right before the caret (with nothing typed: the caret can be read).</summary>
+        Matches,
+        /// <summary>Something else is there: the caret moved, typing hasn't landed yet, the app changed the text.</summary>
+        Differs,
+        /// <summary>The app doesn't say where its caret is or what's before it.</summary>
+        Unreadable,
+    }
+
+    public static CaretCheck CheckCaret(Field field, string typed) => Within<object>(() =>
+    {
+        if (!field.Element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
+        if (text.SupportedTextSelection == SupportedTextSelection.None) return null;
+        var selection = text.GetSelection();
+        if (selection.Length != 1) return selection.Length == 0 ? null : CaretCheck.Differs;
+        if (typed.Length == 0) return CaretCheck.Matches;
+        var caret = selection[0];
+        if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return CaretCheck.Differs;
+        var before = caret.Clone();
+        // A Character unit is a UTF-16 code unit in some apps and a whole character in others: going back by
+        // code units reaches at least as far, and anything extra lies before what was typed.
+        before.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -typed.Length);
+        return Cadabra.Text.EndsWithTyped(before.GetText(typed.Length * 2 + 16), typed) ? CaretCheck.Matches : CaretCheck.Differs;
+    }) is CaretCheck c ? c : CaretCheck.Unreadable;
+
     /// <summary>
     /// The selected text in <paramref name="field"/>: empty when nothing is selected, null when the app
     /// doesn't say (no TextPattern, or it took too long).

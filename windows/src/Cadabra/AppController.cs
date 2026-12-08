@@ -315,7 +315,7 @@ internal sealed class AppController : IDisposable
             }
             if (cancel.IsCancellationRequested) return;
             delivered = true;
-            Deliver(transcript, translated ?? corrected ?? recognized, target, live: live, learn: translated == null);
+            await DeliverAsync(transcript, translated ?? corrected ?? recognized, target, live: live, learn: translated == null);
             if (untranslated && !IsRecording) hud.Flash(S.T("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"));
         }
         catch (OperationCanceledException) { }
@@ -439,7 +439,7 @@ internal sealed class AppController : IDisposable
             var result = await Corrector.Shared.RewriteAsync(text.Length == 0 ? null : text, instruction.Text, text.Length == 0 ? context : null);
             Cadabra.Log.Write($"rewrote {text.Length} characters into {result.Length} in {clock.ElapsedMilliseconds} ms");
             if (cancel.IsCancellationRequested) return;
-            Deliver(instruction, result, target, dictated: false);
+            await DeliverAsync(instruction, result, target, dictated: false);
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
@@ -461,7 +461,7 @@ internal sealed class AppController : IDisposable
     /// (<see cref="LiveTyper"/>); they are turned into the final text there.
     /// </summary>
     /// <summary><paramref name="learn"/>: the user's fixes to it are mishearings to learn from (not for a translation).</summary>
-    void Deliver(Transcript transcript, string text, TextInjector.Target? target, bool dictated = true, bool live = false, bool learn = true)
+    async Task DeliverAsync(Transcript transcript, string text, TextInjector.Target? target, bool dictated = true, bool live = false, bool learn = true)
     {
         if (dictated && Prefs.DropTrailingPeriod && text.Length > 0 && "。.".Contains(text[^1])) text = text[..^1];
         if (text.Length == 0)
@@ -475,11 +475,12 @@ internal sealed class AppController : IDisposable
         bool pasted = false, leftBehind = false, overLive = false;
         if (live && typer.Typed.Length > 0)
         {
-            if (typer.Finish(text)) pasted = overLive = true;
+            if (await typer.FinishAsync(text)) pasted = overLive = true;
             else
             {
-                // Part of it is already in a field that can't be reached now: pasting all of it on top would
-                // write the start twice, so it only goes on the clipboard.
+                // Part of it is already in a field that can't be reached now, or that no longer shows it before
+                // the caret: typing all of it on top would write the start twice, and deleting blind could take
+                // the user's own text, so it only goes on the clipboard.
                 leftBehind = true;
                 refusal = TextInjector.Refusal.FocusMoved;
             }
@@ -519,7 +520,7 @@ internal sealed class AppController : IDisposable
         switch (refusal)
         {
             case TextInjector.Refusal.FocusMoved when leftBehind:
-                hud.Flash(S.T("输入框换了：完整结果已复制，Ctrl+V 粘贴", "The field changed: the whole text is copied, press Ctrl+V"));
+                hud.Flash(S.T("没有改动输入框：完整结果已复制，Ctrl+V 粘贴", "Left the field as it was: the whole text is copied, press Ctrl+V"));
                 break;
             case TextInjector.Refusal.FocusMoved:
                 hud.Flash(S.T("窗口换了，没有粘贴：已复制，Ctrl+V 粘贴", "Focus moved, so nothing was pasted. Copied: press Ctrl+V"));
