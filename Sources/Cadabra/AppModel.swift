@@ -432,19 +432,24 @@ final class AppModel: ObservableObject {
                 var translated: String?
                 var untranslated = false
                 if prefs.correction, prefs.translateToEnglish, !recognized.isEmpty {
-                    // Waits for the model even while it loads: the user asked for English.
+                    // Waits for the model even while it loads: the user asked for English. Corrects first, exactly as
+                    // without translation, then translates the corrected sentence (or types it, if that fails).
                     hud.show(.thinking(t("正在翻译：\(recognized)", "Translating: \(recognized)")))
                     let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
                     let began = Date()
                     do {
                         try await Corrector.shared.ready()
                         Corrector.shared.scheduleRest()
-                        translated = try await Corrector.shared.translate(recognized, vocabulary: vocabulary,
+                        corrected = try? await Corrector.shared.correct(recognized, vocabulary: vocabulary, learned: learned.hints(for: recognized),
+                                                                        keep: learned.keep(vocabulary: prefs.vocabulary), context: context)
+                        let source = corrected ?? recognized
+                        if source != recognized { hud.show(.thinking(t("正在翻译：\(source)", "Translating: \(source)"))) }
+                        translated = try await Corrector.shared.translate(source, vocabulary: vocabulary,
                                                                           learned: learned.hints(for: recognized), context: context)
                     } catch {
                         untranslated = true
                     }
-                    log.notice("recognized in \(Int(transcript.latency * 1000)) ms, translated in \(Int(Date().timeIntervalSince(began) * 1000)) ms\(untranslated ? " (failed, kept as said)" : "")")
+                    log.notice("recognized in \(Int(transcript.latency * 1000)) ms, corrected (changed: \(corrected.map { $0 != recognized } ?? false)) and translated in \(Int(Date().timeIntervalSince(began) * 1000)) ms\(untranslated ? " (failed, kept in Chinese)" : "")")
                 } else if prefs.correction, !recognized.isEmpty {
                     if Corrector.shared.isReady {
                         let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
@@ -464,7 +469,7 @@ final class AppModel: ObservableObject {
                 let (text, id) = await deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
                                                dictation: dictation, learn: translated == nil)
                 if untranslated, !isRecording {
-                    hud.flash(.message(t("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"), symbol: "exclamationmark.triangle"))
+                    hud.flash(.message(t("没能翻译成英文，输入的是中文", "Couldn’t translate it; typed in Chinese"), symbol: "exclamationmark.triangle"))
                 }
                 // A translation isn't what was said: no training sample from it.
                 if prefs.collectTraining, translated == nil, let id {

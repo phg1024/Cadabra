@@ -66,8 +66,10 @@ enum CommandLineTools {
             Task.detached {
                 let start = Date()
                 do {
-                    let result = try await Corrector.shared.translate(text, vocabulary: vocabulary)
-                    print(String(format: "%.1f s | %@", Date().timeIntervalSince(start), result))
+                    // As the app does: corrected first, then the corrected sentence translated.
+                    let corrected = (try? await Corrector.shared.correct(text, vocabulary: vocabulary)) ?? text
+                    let result = try await Corrector.shared.translate(corrected, vocabulary: vocabulary)
+                    print(String(format: "%.1f s | %@ | %@", Date().timeIntervalSince(start), corrected, result))
                 } catch {
                     print(error.localizedDescription)
                 }
