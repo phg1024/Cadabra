@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import os
+
+private let log = Logger(subsystem: "com.peihongguo.Cadabra", category: "paste")
 
 /// Puts text at the cursor of whatever app has focus: clipboard + a synthetic ⌘V,
 /// then (optionally) puts the previous clipboard back.
@@ -12,11 +15,14 @@ enum TextInjector {
     struct Target {
         let pid: pid_t
         let element: AXUIElement?
+        /// An app showing another computer's screen (see `remoteViewers`).
+        var remote = false
 
         /// Nil when our own app is in front (the menu's button), where there is nothing to compare.
         @MainActor static func current() -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
-            return Target(pid: app.processIdentifier, element: focusedElement())
+            return Target(pid: app.processIdentifier, element: focusedElement(),
+                          remote: app.bundleIdentifier.map(remoteViewers.contains) ?? false)
         }
 
         /// Still in front, and (when the app tells) the same field.
@@ -33,13 +39,72 @@ enum TextInjector {
     /// Pastes unless focus moved away from `target` meanwhile or a password field has it; returns why not.
     /// The clipboard goes back to the user's after `settle(restore:)` or a few seconds.
     @MainActor
-    static func paste(_ text: String, restoreClipboard: Bool, into target: Target?) -> Refusal? {
+    static func paste(_ text: String, restoreClipboard: Bool, into target: Target?) async -> Refusal? {
         guard AXIsProcessTrusted() else { return .noAccess }
         if let target, !target.isStillFocused { return .focusMoved }
         if IsSecureEventInputEnabled() || focusedElement().map(isSecure) == true { return .secureField }
+        if let target, target.remote {
+            // The other computer pastes from its own clipboard, and nothing here can tell whether the text arrived,
+            // so the text stays on ours (a second ⌘V still pastes it), as a plain copy the viewer may send over.
+            ClipboardSwap.general.put(text, restoreAfter: nil, thisMacOnly: false)
+            // Apple Remote Desktop and Screen Sharing send the clipboard when they become active, not when it
+            // changes: step out to ourselves (no windows, only the menu bar changes) and back.
+            guard let viewer = NSRunningApplication(processIdentifier: target.pid) else { return .focusMoved }
+            let front = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+            NSApp.activate(ignoringOtherApps: true)
+            try? await Task.sleep(for: .seconds(0.15))
+            var via = "Cadabra"
+            if front() == target.pid {
+                // macOS may not let an app the user didn't click come forward: step out through Finder instead.
+                via = "Finder"
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
+                try? await Task.sleep(for: .seconds(0.15))
+            }
+            let left = front() != target.pid
+            viewer.activate(options: [])
+            try? await Task.sleep(for: .seconds(remoteClipboardDelay))
+            let back = front() == target.pid
+            log.notice("remote paste into \(viewer.bundleIdentifier ?? "?", privacy: .public): stepped out via \(via, privacy: .public) \(left ? "ok" : "failed", privacy: .public), back \(back ? "ok" : "failed", privacy: .public)")
+            guard back else { return .focusMoved }
+            await postRemoteCommandV()
+            return nil
+        }
         ClipboardSwap.general.put(text, restoreAfter: restoreClipboard ? 3 : nil)
         postCommandV()
         return nil
+    }
+
+    /// Apps that show another computer's screen and pass the clipboard on: Screen Sharing, Apple Remote Desktop,
+    /// Microsoft's Windows App (Remote Desktop), Screens, Jump Desktop, RealVNC, TeamViewer, AnyDesk, Parsec.
+    static let remoteViewers: Set<String> = [
+        "com.apple.ScreenSharing", "com.apple.RemoteDesktop",
+        "com.microsoft.rdc.macos", "com.microsoft.rdc.mac",
+        "com.edovia.screens5.mac", "com.edovia.screens4.mac", "com.edovia.screens.mac",
+        "com.p5sys.jump.mac.viewer", "com.p5sys.jump.mac.viewer.web",
+        "com.realvnc.vncviewer", "com.teamviewer.TeamViewer", "com.philandro.anydesk", "tv.parsec.www",
+    ]
+    /// How long a remote viewer gets to send the clipboard over before ⌘V.
+    static let remoteClipboardDelay = 0.35
+
+    /// ⌘V the way a keyboard sends it: the left ⌘ goes down on its own, and the flags say which ⌘. A remote viewer
+    /// forwards only that: it drops a V that merely carries the ⌘ flag, and sends a plain "v" without the left-⌘ bit.
+    private static func postRemoteCommandV() async {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let leftCommand = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x08 | 0x100)   // NX_DEVICELCMDKEYMASK, non-coalesced
+        func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags, modifier: Bool = false) {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return }
+            if modifier { event.type = .flagsChanged }
+            event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: eventMarker)
+            event.post(tap: .cghidEventTap)
+        }
+        post(55, down: true, flags: leftCommand, modifier: true)
+        try? await Task.sleep(for: .milliseconds(30))
+        post(9, down: true, flags: leftCommand)
+        try? await Task.sleep(for: .milliseconds(30))
+        post(9, down: false, flags: leftCommand)
+        try? await Task.sleep(for: .milliseconds(30))
+        post(55, down: false, flags: CGEventFlags(rawValue: 0x100), modifier: true)
     }
 
     /// The selected text in the app in front: through Accessibility, or where the app doesn't say, by
@@ -223,16 +288,17 @@ final class ClipboardSwap {
         if !saved.isEmpty { pasteboard.writeObjects(saved) }
     }
 
-    func put(_ text: String, restoreAfter delay: TimeInterval?) {
+    /// `thisMacOnly`: Universal Clipboard doesn't hand it to the user's iPhone or other Macs (it's ours, for a moment).
+    func put(_ text: String, restoreAfter delay: TimeInterval?, thisMacOnly: Bool = true) {
         generation += 1
         if delay == nil {
             saved = nil
         } else if saved == nil || pasteboard.changeCount != ours {
             saved = snapshot()
         }
-        // Like clearContents(), but what comes next stays on this Mac: Universal Clipboard does not
+        // Like clearContents(), but (thisMacOnly) what comes next stays on this Mac: Universal Clipboard does not
         // hand it to the user's iPhone or other Macs.
-        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        pasteboard.prepareForNewContents(with: thisMacOnly ? .currentHostOnly : [])
         pasteboard.setString(text, forType: .string)
         if delay != nil {
             // Clipboard managers skip transient items, so the dictated text doesn't pile up there.

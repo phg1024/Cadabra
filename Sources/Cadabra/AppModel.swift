@@ -327,9 +327,11 @@ final class AppModel: ObservableObject {
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
         hud.anchor = prefs.barNearText ? TextInjector.caretRect() : nil
         recordingStart = Date()
-        // Into the field only when nothing earlier is still on its way there (the core checks that).
+        // Into the field only when nothing earlier is still on its way there (the core checks that), and not on
+        // another computer's screen, where typed keys may not arrive as typed and the field can't be read.
         let target = TextInjector.Target.current()
-        let liveWanted = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && target != nil && AXIsProcessTrusted()
+        let liveWanted = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && target != nil
+            && target?.remote != true && AXIsProcessTrusted()
         let started = dictations.start(liveWanted: liveWanted)
         let dictation = Dictation(id: started.id, live: started.live, target: target)
         current = dictation
@@ -654,7 +656,7 @@ final class AppModel: ObservableObject {
                 refusal = .focusMoved
                 break answer
             default:
-                if prefs.autoPaste { refusal = TextInjector.paste(text, restoreClipboard: prefs.restoreClipboard, into: target) }
+                if prefs.autoPaste { refusal = await TextInjector.paste(text, restoreClipboard: prefs.restoreClipboard, into: target) }
                 break answer
             }
         }
