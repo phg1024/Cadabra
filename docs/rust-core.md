@@ -52,9 +52,17 @@ second at most.
 
 1. The crate, the build on both sides, and `KeyMachine`, which has the shared test file. This proves the whole
    path; then the Swift and C# KeyMachines go.
-2. The dictation's life: the per-dictation records and the live-typing decisions (`LiveTyper`'s rules: check before
-   deleting, wait for a paste to land, give up after 2 s, leave the field alone at the end). Then the scattered state
-   in `AppModel` / `AppController` goes.
+2. The dictation's life (`core/src/dictation.rs`, cases in `Tests/dictation-scenarios.json`): every recording
+   gets an id and a record of what it typed into the field; every later event names that id, so a new recording
+   can't touch an earlier one. The core decides, the app reads the field and does what it says:
+   - The app reports the field as `{focus: same|moved|secure, before, selected}`: `before` is the text right
+     before the caret (null when the app doesn't say).
+   - Answers: `edit {backspaces, insert}` (backspaces count whole characters), `wait`, `bar` (live typing over for
+     this dictation), `retry {after}`, `copy` (leave the field alone), `paste`.
+   - Rules: live only when nothing earlier is still on its way; nothing is deleted unless the field shows exactly
+     what was typed right before the caret; give up after 2 s without seeing it; at the end wait up to 0.6 s for
+     the last edit, then copy instead; a cancelled draft comes out only once the field shows it.
+   The Mac pastes the inserts (past an input method); Windows types them as Unicode characters.
 3. Pure text logic, each with the existing tests on both sides: `TextDiff`, `LearnedFixes`, `Phonetic`,
    `FocusContext`, `RepeatedEnding`, the corrector's prompts and output checks, the hotword decoder.
 

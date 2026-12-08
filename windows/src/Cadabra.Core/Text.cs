@@ -20,16 +20,6 @@ public static class Text
 
     public static int Length(string s) => new StringInfo(s).LengthInTextElements;
 
-    /// <summary>
-    /// Whether the field's text before the caret ends in <paramref name="typed"/>, as a field shows it: web
-    /// fields turn spaces at the ends into no-break spaces, and lines may end in \r\n or \r.
-    /// </summary>
-    public static bool EndsWithTyped(string beforeCaret, string typed)
-    {
-        static string Plain(string s) => s.Replace('\u00A0', ' ').Replace("\r\n", "\n").Replace('\r', '\n');
-        return Plain(beforeCaret).EndsWith(Plain(typed), StringComparison.Ordinal);
-    }
-
     static Rune First(string ch) => Rune.GetRuneAt(ch, 0);
 
     public static bool IsAscii(string ch) => ch.Length == 1 && ch[0] < 128;

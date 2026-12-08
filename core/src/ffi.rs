@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::dictation::{self, Dictations};
 use crate::keys::{Event, KeyMachine, Trigger};
 
 fn reply(value: Value) -> *mut c_char {
@@ -110,5 +111,50 @@ pub unsafe extern "C" fn cadabra_keys_handle(
             serde_json::from_str(text).map_err(|e| format!("bad request: {e}"))?;
         let action = keys.0.handle(request.event, request.trigger, request.now);
         Ok(json!({ "action": action, "phase": keys.0.phase }))
+    })
+}
+
+// MARK: - A dictation's life
+
+pub struct Dictation(Dictations);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cadabra_dictations_new() -> *mut Dictation {
+    Box::into_raw(Box::new(Dictation(Dictations::new())))
+}
+
+/// # Safety
+/// `dictations` must come from `cadabra_dictations_new` and not have been freed already. Null is fine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_dictations_free(dictations: *mut Dictation) {
+    if !dictations.is_null() {
+        // SAFETY: made by Box::into_raw in `cadabra_dictations_new`, freed once.
+        drop(unsafe { Box::from_raw(dictations) });
+    }
+}
+
+#[derive(Deserialize)]
+struct DictationRequest {
+    event: dictation::Event,
+    now: f64,
+}
+
+/// Handles one event: `{"event": {"type": "preview", "id": 1, "text": "...", "field": {"focus": "same",
+/// "before": "...", "selected": false}}, "now": 3.2}`. Answers the action, e.g.
+/// `{"type": "edit", "backspaces": 2, "insert": "...", "last": false}`.
+///
+/// # Safety
+/// `dictations` must come from `cadabra_dictations_new`; `request` must be a NUL-terminated string. The answer
+/// goes back to `cadabra_free_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_dictations_handle(dictations: *mut Dictation, request: *const c_char) -> *mut c_char {
+    if dictations.is_null() {
+        return error("null handle");
+    }
+    // SAFETY: a live handle from `cadabra_dictations_new`; the apps call it from one thread at a time.
+    let dictations = unsafe { &mut *dictations };
+    guarded(request, |text| {
+        let request: DictationRequest = serde_json::from_str(text).map_err(|e| format!("bad request: {e}"))?;
+        serde_json::to_value(dictations.0.handle(request.event, request.now)).map_err(|e| e.to_string())
     })
 }

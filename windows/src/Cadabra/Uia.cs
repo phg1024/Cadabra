@@ -53,32 +53,26 @@ internal static class Uia
         return null;
     }) is { } t ? (t.Item1, t.Item2) : null;
 
-    /// <summary>What the field shows just before its caret, against what Cadabra typed there.</summary>
-    public enum CaretCheck
-    {
-        /// <summary>Nothing is selected and the typed words sit right before the caret (with nothing typed: the caret can be read).</summary>
-        Matches,
-        /// <summary>Something else is there: the caret moved, typing hasn't landed yet, the app changed the text.</summary>
-        Differs,
-        /// <summary>The app doesn't say where its caret is or what's before it.</summary>
-        Unreadable,
-    }
-
-    public static CaretCheck CheckCaret(Field field, string typed) => Within<object>(() =>
+    /// <summary>
+    /// The text right before the caret (or the selection) in <paramref name="field"/>, at most about
+    /// <paramref name="limit"/> characters of it, and whether something is selected instead of a plain caret.
+    /// Null text when the app doesn't say where its caret is (no TextPattern, or it took too long).
+    /// </summary>
+    public static (string? Text, bool Selected) BeforeCaret(Field field, int limit) => Within<object>(() =>
     {
         if (!field.Element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
         if (text.SupportedTextSelection == SupportedTextSelection.None) return null;
         var selection = text.GetSelection();
-        if (selection.Length != 1) return selection.Length == 0 ? null : CaretCheck.Differs;
-        if (typed.Length == 0) return CaretCheck.Matches;
+        if (selection.Length != 1) return selection.Length == 0 ? null : Tuple.Create<string?, bool>(null, true);
         var caret = selection[0];
-        if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0) return CaretCheck.Differs;
+        bool selected = caret.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End) != 0;
         var before = caret.Clone();
-        // A Character unit is a UTF-16 code unit in some apps and a whole character in others: going back by
-        // code units reaches at least as far, and anything extra lies before what was typed.
-        before.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -typed.Length);
-        return Cadabra.Text.EndsWithTyped(before.GetText(typed.Length * 2 + 16), typed) ? CaretCheck.Matches : CaretCheck.Differs;
-    }) is CaretCheck c ? c : CaretCheck.Unreadable;
+        before.MoveEndpointByRange(TextPatternRangeEndpoint.End, caret, TextPatternRangeEndpoint.Start);
+        // A Character unit is a UTF-16 code unit in some apps and a whole character in others: either way this
+        // reaches back at least `limit` code units' worth, which is all the core compares.
+        before.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -limit);
+        return Tuple.Create<string?, bool>(before.GetText(limit * 2 + 16), selected);
+    }) is Tuple<string?, bool> t ? (t.Item1, t.Item2) : (null, false);
 
     /// <summary>
     /// The selected text in <paramref name="field"/>: empty when nothing is selected, null when the app

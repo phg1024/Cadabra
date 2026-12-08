@@ -1,0 +1,201 @@
+{
+  "about": "A dictation's life, as the shared core (core/src/dictation.rs) decides it. Each step sends one event at time t (seconds) and expects one action, both exactly as they cross the C interface (cadabra_dictations_handle). field.before is the text right before the caret (null: the app can't tell), field.selected a selection instead of a plain caret. Run by the core's tests and, through each app's bridge, by the Mac and Windows tests.",
+  "cases": [
+    {
+      "name": "Live: the words go in as they come and turn into the final text",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "今天", "field": { "focus": "same", "before": "Note: " } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "今天", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "今天天汽", "field": { "focus": "same", "before": "Note: 今天" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "天汽", "last": false } },
+        { "t": 3, "event": { "type": "preview", "id": 1, "text": "今天天气好", "field": { "focus": "same", "before": "Note: 今天天汽" } },
+          "expect": { "type": "edit", "backspaces": 1, "insert": "气好", "last": false } },
+        { "t": 3.5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "今天天气好" } },
+        { "t": 4, "event": { "type": "deliver", "id": 1, "text": "今天天气很好。", "field": { "focus": "same", "before": "Note: 今天天气好" } },
+          "expect": { "type": "edit", "backspaces": 1, "insert": "很好。", "last": true } }
+      ]
+    },
+    {
+      "name": "A new recording while the last one is still being corrected: the last one's draft is turned into its text, not pasted again",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "2号机在厨房", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "2号机在厨房", "last": false } },
+        { "t": 2, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "2号机在厨房" } },
+        { "t": 3, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": false } },
+        { "t": 4, "event": { "type": "deliver", "id": 1, "text": "2号机在厨房旁边。", "field": { "focus": "same", "before": "2号机在厨房" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "旁边。", "last": true } },
+        { "t": 5, "event": { "type": "preview", "id": 2, "text": "然后", "field": { "focus": "same", "before": "2号机在厨房旁边。" } },
+          "expect": { "type": "bar" } },
+        { "t": 6, "event": { "type": "stop", "id": 2 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 7, "event": { "type": "deliver", "id": 2, "text": "然后1号机在楼上。", "field": { "focus": "same", "before": "2号机在厨房旁边。" } },
+          "expect": { "type": "paste" } },
+        { "t": 8, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 3, "live": true } }
+      ]
+    },
+    {
+      "name": "An edit that hasn't shown up yet: wait, then go on from what the field shows",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "hello", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "hello", "last": false } },
+        { "t": 1.8, "event": { "type": "preview", "id": 1, "text": "hello there", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "wait" } },
+        { "t": 2.6, "event": { "type": "preview", "id": 1, "text": "hello there", "field": { "focus": "same", "before": "hello" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": " there", "last": false } }
+      ]
+    },
+    {
+      "name": "The field stops showing the typed words for 2 s (the caret moved): live typing stops, nothing is deleted",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "first draft", "field": { "focus": "same", "before": "my own words " } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "first draft", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
+          "expect": { "type": "wait" } },
+        { "t": 3, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
+          "expect": { "type": "wait" } },
+        { "t": 4.1, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
+          "expect": { "type": "bar" } },
+        { "t": 4.5, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own words first draft" } },
+          "expect": { "type": "bar" } },
+        { "t": 5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "first draft" } },
+        { "t": 6, "event": { "type": "deliver", "id": 1, "text": "First drafts.", "field": { "focus": "same", "before": "my own words first draft" } },
+          "expect": { "type": "copy" } }
+      ]
+    },
+    {
+      "name": "At the end the last edit is still on its way: look again, then replace",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "abc", "last": false } },
+        { "t": 1.5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "abc" } },
+        { "t": 1.6, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "retry", "after": 0.06 } },
+        { "t": 1.66, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "edit", "backspaces": 3, "insert": "ABC.", "last": true } }
+      ]
+    },
+    {
+      "name": "At the end the field never shows the draft: leave it alone after 0.6 s and copy",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "abc", "last": false } },
+        { "t": 1.5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "abc" } },
+        { "t": 2, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
+          "expect": { "type": "retry", "after": 0.06 } },
+        { "t": 2.5, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
+          "expect": { "type": "retry", "after": 0.06 } },
+        { "t": 2.61, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
+          "expect": { "type": "copy" } }
+      ]
+    },
+    {
+      "name": "Focus moves away: the bar takes over, and the final text is copied, not typed elsewhere",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "abc", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "abcd", "field": { "focus": "moved", "before": "other app" } },
+          "expect": { "type": "bar" } },
+        { "t": 3, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "abc" } },
+        { "t": 4, "event": { "type": "deliver", "id": 1, "text": "abcd", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "copy" } }
+      ]
+    },
+    {
+      "name": "A password field: nothing is typed into it",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "secure", "before": "" } },
+          "expect": { "type": "bar" } }
+      ]
+    },
+    {
+      "name": "A field that doesn't say where its caret is (remote desktop, terminal): the bar shows the words, the result is pasted",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": null } },
+          "expect": { "type": "bar" } },
+        { "t": 2, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 3, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": null } },
+          "expect": { "type": "paste" } }
+      ]
+    },
+    {
+      "name": "A selection: the first words replace it; later a selection means the caret isn't after the draft",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "new", "field": { "focus": "same", "before": "keep ", "selected": true } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "new", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "new words", "field": { "focus": "same", "before": "keep new", "selected": true } },
+          "expect": { "type": "wait" } },
+        { "t": 2.8, "event": { "type": "preview", "id": 1, "text": "new words", "field": { "focus": "same", "before": "keep new" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": " words", "last": false } }
+      ]
+    },
+    {
+      "name": "Cancelled: the draft comes out once the field shows it; never anything else",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "oops", "field": { "focus": "same", "before": "mine " } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "oops", "last": false } },
+        { "t": 1.2, "event": { "type": "cancel", "id": 1, "field": { "focus": "same", "before": "mine " } },
+          "expect": { "type": "retry", "after": 0.4 } },
+        { "t": 1.6, "event": { "type": "cancel", "id": 1, "field": { "focus": "same", "before": "mine oops" } },
+          "expect": { "type": "edit", "backspaces": 4, "insert": "", "last": true } },
+        { "t": 2, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } },
+        { "t": 3, "event": { "type": "preview", "id": 2, "text": "again", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "again", "last": false } },
+        { "t": 3.2, "event": { "type": "cancel", "id": 2, "field": { "focus": "same", "before": "something else" } },
+          "expect": { "type": "retry", "after": 0.4 } },
+        { "t": 3.6, "event": { "type": "cancel", "id": 2, "field": { "focus": "same", "before": "something else" } },
+          "expect": { "type": "none" } }
+      ]
+    },
+    {
+      "name": "Web fields show spaces at the ends as no-break spaces and lines may end in \\r\\n",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "one two ", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "one two ", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "one two\nthree", "field": { "focus": "same", "before": "one two " } },
+          "expect": { "type": "edit", "backspaces": 1, "insert": "\nthree", "last": false } },
+        { "t": 3, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "one two\nthree" } },
+        { "t": 4, "event": { "type": "deliver", "id": 1, "text": "One two\nthree.", "field": { "focus": "same", "before": "one two\r\nthree" } },
+          "expect": { "type": "edit", "backspaces": 13, "insert": "One two\nthree.", "last": true } }
+      ]
+    },
+    {
+      "name": "Backspaces count whole characters (an emoji with a skin tone is one)",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "好👍🏽", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "好👍🏽", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "好的", "field": { "focus": "same", "before": "好👍🏽" } },
+          "expect": { "type": "edit", "backspaces": 1, "insert": "的", "last": false } }
+      ]
+    },
+    {
+      "name": "Not live (a rewrite, live text off): the result is pasted as usual",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": false }, "expect": { "type": "started", "id": 1, "live": false } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "bar" } },
+        { "t": 2, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 3, "event": { "type": "deliver", "id": 1, "text": "ABC", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "paste" } }
+      ]
+    },
+    {
+      "name": "A recording the app lost track of doesn't keep the next one from typing live",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 5, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } }
+      ]
+    }
+  ]
+}

@@ -19,6 +19,9 @@ internal static class CoreLib
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_keys_new();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_keys_free(IntPtr keys);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_keys_handle(IntPtr keys, byte[] request);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_dictations_new();
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_dictations_free(IntPtr dictations);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_dictations_handle(IntPtr dictations, byte[] request);
 
     public static string Version => Marshal.PtrToStringUTF8(cadabra_core_version()) ?? "?";
 

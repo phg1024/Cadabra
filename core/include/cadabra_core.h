@@ -23,6 +23,16 @@ void cadabra_keys_free(CadabraKeys *keys);
  *   -> {"action": {"type": "arm"}, "phase": {"type": "arming", "mode": "dictate", "trigger": "auto", "pressedAt": 12.5}} */
 char *cadabra_keys_handle(CadabraKeys *keys, const char *request);
 
+/* A dictation's life, from the recording to the text in the field: each dictation keeps its own record, and
+ * nothing is deleted from the field unless it shows the dictation's own words right before the caret. One per
+ * app, used from one thread at a time. Events and actions: core/src/dictation.rs, Tests/dictation-scenarios.json. */
+typedef struct Dictation CadabraDictations;
+CadabraDictations *cadabra_dictations_new(void);
+void cadabra_dictations_free(CadabraDictations *dictations);
+/* {"event": {"type": "preview", "id": 1, "text": "...", "field": {"focus": "same", "before": "...", "selected": false}}, "now": 3.2}
+ *   -> {"type": "edit", "backspaces": 1, "insert": "...", "last": false} */
+char *cadabra_dictations_handle(CadabraDictations *dictations, const char *request);
+
 #ifdef __cplusplus
 }
 #endif

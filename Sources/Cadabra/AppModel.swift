@@ -69,10 +69,20 @@ final class AppModel: ObservableObject {
     private var selection: Task<String, Never>?
     private var previewTimer: Timer?
     private var previewBusy = false
-    /// Types the words so far into the field while recording (`LivePreview.field`).
-    private let typer = LiveTyper()
-    /// This recording's words go into the field as they come.
-    private var typingLive = false
+    /// Every dictation's own record, from its start to its text in the field (the shared core decides what
+    /// happens to the field; see Dictations). A later recording can't change anything about an earlier one.
+    private let dictations = Dictations()
+    /// A dictation: its id in `dictations`, whether its words go into the field as they come
+    /// (`LivePreview.field`), and the field's app at the start.
+    private struct Dictation {
+        let id: UInt64
+        var live: Bool
+        let target: TextInjector.Target?
+    }
+    /// The one being recorded.
+    private var current: Dictation?
+    /// Every dictation not yet delivered or taken back (esc takes back the ones still being recognized).
+    private var open: [UInt64: Dictation] = [:]
 
     init(prefs: Preferences, history: HistoryStore) {
         self.prefs = prefs
@@ -317,9 +327,14 @@ final class AppModel: ObservableObject {
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
         hud.anchor = prefs.barNearText ? TextInjector.caretRect() : nil
         recordingStart = Date()
-        // Into the field only when nothing earlier is still on its way there.
-        typingLive = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && pending == 0
-        if typingLive { typer.begin(in: TextInjector.Target.current()) }
+        // Into the field only when nothing earlier is still on its way there (the core checks that).
+        let target = TextInjector.Target.current()
+        let liveWanted = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && target != nil && AXIsProcessTrusted()
+        let started = dictations.start(liveWanted: liveWanted)
+        let dictation = Dictation(id: started.id, live: started.live, target: target)
+        current = dictation
+        open[dictation.id] = dictation
+        if dictation.live, let target { TextInjector.exposeAccessibility(of: target.pid) }
         if mode == .agent { PluginHost.shared.listen(near: hud.anchor) }
         if prefs.livePreview != .off || mode == .agent {
             previewTimer = Timer.scheduledTimer(withTimeInterval: Self.previewEvery, repeats: true) { [weak self] _ in
@@ -374,19 +389,19 @@ final class AppModel: ObservableObject {
     private func finish() {
         let target = TextInjector.Target.current()
         var context = prefs.useContext && (prefs.hotwords || prefs.correction) ? FocusContext.read() : nil
-        // Whether this dictation's draft is in the field, taken now: by the time it is delivered the next
-        // recording may have started and set `typingLive` for itself. (Read late, a draft already in the
-        // field was taken for none and the whole text pasted after it: the sentence came out twice.)
-        let live = typingLive
+        // From here on everything about this dictation goes by its id: the next recording may start any time.
+        let dictation = current ?? Dictation(id: 0, live: false, target: nil)
+        current = nil
+        let typed = dictations.stop(dictation.id)
         // What live typing put in the field is this dictation, not the text around it: given it as context,
         // the corrector copied the draft's mishearings back ("muse" back to the draft's "mususe").
-        if live, !typer.typed.isEmpty { context = context?.without(typer.typed) }
+        if !typed.isEmpty { context = context?.without(typed) }
         let mode = self.mode
         let samples = finishRecording()
         let duration = Double(samples.count) / Double(ASREngine.sampleRate)
         let rms = samples.isEmpty ? 0 : sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count))
         guard duration >= 0.3, rms >= 0.001 else {
-            if live { typer.clear() }
+            release(dictation)
             if mode == .agent { PluginHost.shared.cancel() }
             if prefs.sounds { Sounds.error() }
             hud.flash(.message(duration < 0.3 ? t("录音太短", "Too short") : t("没有听到声音", "Didn’t hear anything"), symbol: "waveform.slash"))
@@ -394,14 +409,17 @@ final class AppModel: ObservableObject {
         }
         if prefs.sounds { Sounds.stop() }
         if mode == .rewrite, let selection {
-            return rewrite(samples, selection: selection, target: target, context: context)
+            return rewrite(samples, selection: selection, target: target, context: context, dictation: dictation)
         }
-        if mode == .agent { return ask(samples) }
+        if mode == .agent {
+            release(dictation)
+            return ask(samples)
+        }
         pending += 1
         hud.show(.transcribing)
         let job = UUID()
         jobs[job] = Task {
-            defer { pending -= 1; jobs[job] = nil }
+            defer { pending -= 1; jobs[job] = nil; release(dictation) }
             do {
                 let hotwords = prefs.hotwords ? prefs.vocabularyTerms + LearnedFixes.shared.hotwords + (context?.words() ?? []) : []
                 let transcript = try await engine.transcribe(samples, hotwords: hotwords)
@@ -442,7 +460,7 @@ final class AppModel: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 let (text, id) = await deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
-                                         live: live, learn: translated == nil)
+                                               dictation: dictation, learn: translated == nil)
                 if untranslated, !isRecording {
                     hud.flash(.message(t("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"), symbol: "exclamationmark.triangle"))
                 }
@@ -456,7 +474,6 @@ final class AppModel: ObservableObject {
                                           language: prefs.language)
                 }
             } catch {
-                if live { typer.clear() }
                 if !isRecording { hud.flash(.message(error.localizedDescription, symbol: "exclamationmark.triangle")) }
             }
         }
@@ -471,8 +488,8 @@ final class AppModel: ObservableObject {
         guard !silently, !jobs.isEmpty else { return false }
         jobs.values.forEach { $0.cancel() }
         jobs.removeAll()
-        // A draft still in the field belongs to one of these (a recording with jobs pending types nothing live).
-        typer.clear()
+        // A draft still in the field belongs to one of these.
+        open.values.forEach(release)
         hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle"))
         return true
     }
@@ -482,7 +499,8 @@ final class AppModel: ObservableObject {
         selection = nil
         if mode == .agent { PluginHost.shared.cancel() }
         _ = finishRecording()
-        if typingLive { typer.clear() }
+        if let current { release(current) }
+        current = nil
         if silently { hud.hide() } else { hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle")) }
     }
 
@@ -491,22 +509,33 @@ final class AppModel: ObservableObject {
     private func preview() {
         guard isRecording, !previewBusy else { return }
         // In the field the whole text is needed (it's edited in place); past `fieldLimit` it waits for the end.
-        let inField = typingLive && typer.isTyping
+        let inField = current?.live == true
         let whole = inField || mode == .agent   // the panel shows all of it, like the field
         if whole, Date().timeIntervalSince(recordingStart) > Self.fieldLimit { return }
         let audio = recorder.recent(seconds: whole ? Self.fieldLimit : Self.previewWindow)
         guard audio.count >= ASREngine.sampleRate / 2 else { return }
-        let session = recordingStart
+        let session = current?.id
         let hotwords = prefs.hotwords ? prefs.vocabularyTerms + LearnedFixes.shared.hotwords : []
         previewBusy = true
         Task {
             defer { previewBusy = false }
             guard let transcript = try? await engine.transcribe(audio, hotwords: hotwords),
-                  isRecording, recordingStart == session else { return }
+                  isRecording, let dictation = current, dictation.id == session else { return }
             let text = LearnedFixes.shared.apply(RepeatedEnding.fix(transcript.text))   // as the final text gets
             if mode == .agent { return PluginHost.shared.partial(text) }
             // Typed into the field; where that stopped working, shown in the bar instead.
-            if inField, typer.show(text) { liveText = "" } else { liveText = text }
+            guard inField, dictation.live else { liveText = text; return }
+            switch dictations.preview(dictation.id, text: text, field: LiveField.read(dictation.target)) {
+            case .edit(let backspaces, let insert, _):
+                LiveField.perform(backspaces: backspaces, insert: insert, restoreAfter: 5)
+                liveText = ""
+            case .bar:
+                current?.live = false
+                open[dictation.id]?.live = false
+                liveText = text
+            default:
+                liveText = ""
+            }
         }
     }
 
@@ -556,9 +585,11 @@ final class AppModel: ObservableObject {
 
     /// The rewrite key: the recording is an instruction for the selection (or, with none, for new text at
     /// the cursor), carried out by the correction model; the answer replaces the selection.
-    private func rewrite(_ samples: [Float], selection: Task<String, Never>, target: TextInjector.Target?, context: FocusContext?) {
+    private func rewrite(_ samples: [Float], selection: Task<String, Never>, target: TextInjector.Target?, context: FocusContext?,
+                         dictation: Dictation) {
         self.selection = nil
         guard prefs.correction, CorrectionModel.allCases.contains(where: \.isDownloaded) || Corrector.shared.state == .ready else {
+            release(dictation)
             hud.flash(.message(t("改写要用本机大模型：先在 设置 › 通用 › 纠错 里打开并下载", "Rewriting needs the local model: turn on Correction in Settings › General and download it"),
                                symbol: "sparkles"))
             return
@@ -567,7 +598,7 @@ final class AppModel: ObservableObject {
         hud.show(.transcribing)
         let job = UUID()
         jobs[job] = Task {
-            defer { pending -= 1; jobs[job] = nil }
+            defer { pending -= 1; jobs[job] = nil; release(dictation) }
             do {
                 let hotwords = prefs.hotwords ? prefs.vocabularyTerms + LearnedFixes.shared.hotwords + (context?.words() ?? []) : []
                 let instruction = try await engine.transcribe(samples, hotwords: hotwords)
@@ -582,7 +613,7 @@ final class AppModel: ObservableObject {
                                                                 context: selected.isEmpty ? context : nil)
                 log.notice("rewrote \(selected.count) characters into \(result.count) in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
                 guard !Task.isCancelled else { return }
-                await deliver(instruction, text: result, to: target, dictated: false)
+                await deliver(instruction, text: result, to: target, dictation: dictation, dictated: false)
             } catch {
                 if !isRecording { hud.flash(.message(error.localizedDescription, symbol: "exclamationmark.triangle")) }
             }
@@ -590,36 +621,45 @@ final class AppModel: ObservableObject {
     }
 
     /// Types or copies the text; returns it and its history entry.
-    @discardableResult
+    /// `dictation`: its words may already be in the field (live typing); the core says how to turn them into the text.
     /// `dictated`: the user's own words (learned from, trailing period setting applied), not a rewrite.
-    /// `live`: the words may already be in the field (`LiveTyper`); they are turned into the final text there.
     /// `learn`: the user's fixes to it are mishearings to learn from (not for a translation).
-    private func deliver(_ transcript: Transcript, text recognized: String, to target: TextInjector.Target?, dictated: Bool = true,
-                         live: Bool = false, learn: Bool = true) async -> (String, UUID?) {
+    @discardableResult
+    private func deliver(_ transcript: Transcript, text recognized: String, to target: TextInjector.Target?, dictation: Dictation,
+                         dictated: Bool = true, learn: Bool = true) async -> (String, UUID?) {
         var text = recognized
         if dictated, prefs.dropTrailingPeriod, let last = text.last, "。.".contains(last) { text.removeLast() }
         guard !text.isEmpty else {
-            if live { typer.clear() }
+            release(dictation)
             if !isRecording { hud.flash(.message(t("没有识别出文字", "No speech recognized"), symbol: "questionmark.circle")) }
             return (text, nil)
         }
-        let id = history.add(transcript, text: text)
         var refusal: TextInjector.Refusal? = .noAccess
         var leftBehind = false
-        if live, !typer.typed.isEmpty {
-            if await typer.finish(with: text, restoreClipboard: prefs.restoreClipboard) {
+        answer: while true {
+            switch dictations.deliver(dictation.id, text: text, field: field(of: dictation)) {
+            case .edit(let backspaces, let insert, _):
+                LiveField.perform(backspaces: backspaces, insert: insert, restoreAfter: prefs.restoreClipboard ? 3 : nil)
                 refusal = nil
-            } else {
+                break answer
+            case .retry(let after):
+                // The last live paste may still be on its way.
+                try? await Task.sleep(for: .seconds(after))
+                guard !Task.isCancelled else { return (text, nil) }
+            case .copy:
                 // Part of it is already in a field that can't be reached now, or that no longer shows it before
                 // the caret: pasting all of it on top would write the start twice, and deleting blind could
                 // take the user's own text, so it only goes on the clipboard.
                 leftBehind = true
                 refusal = .focusMoved
+                break answer
+            default:
+                if prefs.autoPaste { refusal = TextInjector.paste(text, restoreClipboard: prefs.restoreClipboard, into: target) }
+                break answer
             }
-        } else if prefs.autoPaste {
-            typer.end()
-            refusal = TextInjector.paste(text, restoreClipboard: prefs.restoreClipboard, into: target)
         }
+        open[dictation.id] = nil
+        let id = history.add(transcript, text: text)
         let pasted = refusal == nil
         if !pasted { TextInjector.copy(text) }
         if pasted {
@@ -650,6 +690,29 @@ final class AppModel: ObservableObject {
             }
         }
         return (text, id)
+    }
+
+    /// The field as the core needs it for this dictation; not read at all for one that typed nothing live.
+    private func field(of dictation: Dictation) -> Dictations.Field {
+        dictation.live ? LiveField.read(dictation.target) : Dictations.Field(focus: .moved, before: nil, selected: false)
+    }
+
+    /// Takes back what a dictation typed into the field (if the field still shows it right before the caret)
+    /// and forgets the dictation. Does nothing the second time.
+    private func release(_ dictation: Dictation) {
+        guard let dictation = open.removeValue(forKey: dictation.id) else { return }
+        Task {
+            while true {
+                switch dictations.cancel(dictation.id, field: field(of: dictation)) {
+                case .edit(let backspaces, let insert, _):
+                    return LiveField.perform(backspaces: backspaces, insert: insert, restoreAfter: 5)
+                case .retry(let after):
+                    try? await Task.sleep(for: .seconds(after))
+                default:
+                    return
+                }
+            }
+        }
     }
 
     // MARK: Menu text

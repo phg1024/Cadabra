@@ -226,12 +226,3 @@ public class AsrPiecesTests
 
     [Fact] public void CleanDropsTags() => Assert.Equal("你好", AsrEngine.Clean("<|zh|><|NEUTRAL|><|Speech|>你好 "));
 }
-
-public class LiveTypingTests
-{
-    [Theory]
-    [InlineData("前面的字今天天气", "今天天气", true), InlineData("hello\u00A0", "hello ", true), InlineData("x a\r\nb", "a\nb", true),
-     InlineData("今天天", "今天天气", false), InlineData("abd", "abc", false), InlineData("今天天气很好", "今天天气", false)]
-    public void TypedWordsMustSitRightBeforeTheCaret(string beforeCaret, string typed, bool expected) =>
-        Assert.Equal(expected, Cadabra.Text.EndsWithTyped(beforeCaret, typed));
-}

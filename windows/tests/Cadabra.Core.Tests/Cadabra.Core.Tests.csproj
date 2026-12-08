@@ -15,5 +15,6 @@
   <ItemGroup>
     <None Include="..\phonetic-golden.json" Link="phonetic-golden.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\Tests\key-sequences.json" Link="key-sequences.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\Tests\dictation-scenarios.json" Link="dictation-scenarios.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
