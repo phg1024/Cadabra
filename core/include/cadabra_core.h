@@ -4,6 +4,9 @@
 #ifndef CADABRA_CORE_H
 #define CADABRA_CORE_H
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -37,6 +40,15 @@ char *cadabra_dictations_handle(CadabraDictations *dictations, const char *reque
  * core/src/ffi.rs (text_op), Tests/text-cases.json.
  * {"op": "fixes", "typed": "...", "edited": "..."} -> {"result": [["heard", "meant"]]} */
 char *cadabra_text(const char *request);
+
+/* The hotword decoder: SenseVoice's scores decoded with a bias toward the user's words. Built per word list from
+ * {"words": [...], "pieces": [the model's tokens]} (NULL if not understood); decode answers the best answer's token
+ * ids as JSON, or null when it spells no hotword (decode greedily then). logp: frames rows of vocabulary floats. */
+typedef struct Hotwords CadabraHotwords;
+CadabraHotwords *cadabra_hotwords_new(const char *request);
+void cadabra_hotwords_free(CadabraHotwords *hotwords);
+bool cadabra_hotwords_is_empty(const CadabraHotwords *hotwords);
+char *cadabra_hotwords_decode(const CadabraHotwords *hotwords, const float *logp, size_t frames, size_t vocabulary, size_t blank);
 
 #ifdef __cplusplus
 }

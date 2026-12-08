@@ -74,8 +74,10 @@ second at most.
    3. The corrector's prompts and output checks (`core/src/corrector.rs`): what the model is asked for
       correcting, translating and rewriting (both apps' prompts were the same text), the chat wrappers, and what
       of its answer goes through. The model itself stays in llama.cpp in each app.
-   4. The hotword decoder: it works on the recognizer's whole score table, so it needs a call that passes
-      numbers, not JSON.
+   4. The hotword decoder (`core/src/hotwords.rs`): built once per word list (`cadabra_hotwords_new`, the words and
+      the model's pieces as JSON), then each recording's whole score table goes in as floats
+      (`cadabra_hotwords_decode`) and the token ids come back as JSON, or null to decode greedily. Same answers as
+      the Swift version on 400 random score tables and 120 of the user's recordings, and as fast.
 
 Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
 removed.

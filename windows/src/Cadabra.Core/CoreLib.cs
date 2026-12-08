@@ -23,8 +23,16 @@ internal static class CoreLib
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_dictations_free(IntPtr dictations);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_dictations_handle(IntPtr dictations, byte[] request);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_text(byte[] request);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_hotwords_new(byte[] request);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_hotwords_free(IntPtr hotwords);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool cadabra_hotwords_is_empty(IntPtr hotwords);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern unsafe IntPtr cadabra_hotwords_decode(IntPtr hotwords, float* logp, nuint frames, nuint vocabulary, nuint blank);
 
     public static string Version => Marshal.PtrToStringUTF8(cadabra_core_version()) ?? "?";
+
+    internal static void FreeString(IntPtr s) => cadabra_free_string(s);
 
     /// <summary>Null when the core didn't understand the request (logged): a bug, never the user's doing.</summary>
     public static JsonObject? Call(JsonObject request, Func<byte[], IntPtr> function)

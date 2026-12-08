@@ -1,6 +1,7 @@
 import Testing
 @testable import Cadabra
 
+/// The search itself is in the shared cases (Tests/text-cases.json); these go through the app's wrapper.
 struct HotwordDecoderTests {
     static let pieces = ["<blk>", "不", "许", "p", "ush", "出", "去", "pu", "sh", "push"]
     static func id(_ piece: String) -> Int { pieces.firstIndex(of: piece)! }
@@ -52,21 +53,9 @@ struct HotwordDecoderTests {
         #expect(decoder.decode(torn(-1.5)) == nil)
     }
 
-    @Test func everySpellingWithTheFewestPiecesOrOneMore() {
-        var index: [String: Int] = [:]
-        for (i, p) in Self.pieces.enumerated() { index[p] = i }
-        let spellings = HotwordDecoder.spellings(Array("push"), index: index, longest: 4)
-            .map { $0.map { Self.pieces[$0] }.joined(separator: "|") }
-        #expect(spellings.first == "push")
-        #expect(Set(spellings) == ["push", "p|ush", "pu|sh"])
-        #expect(HotwordDecoder.spellings(Array("xyz"), index: index, longest: 4).isEmpty)
-    }
-
     @Test func wordsTooShortToFavour() {
         #expect(HotwordDecoder.usable("push"))
         #expect(!HotwordDecoder.usable("pi"))
-        #expect(HotwordDecoder.usable("上海"))
-        #expect(!HotwordDecoder.usable("页"))
     }
 
     @Test func learnedHotwordsAreTheEnglishWordsCorrectedTo() {

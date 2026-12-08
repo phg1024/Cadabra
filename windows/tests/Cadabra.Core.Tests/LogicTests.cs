@@ -278,6 +278,7 @@ public class PreferencesTests
     }
 }
 
+/// <summary>The search itself is in the shared cases (Tests/text-cases.json); these go through the app's wrapper.</summary>
 public class HotwordDecoderTests
 {
     static readonly string[] Pieces = ["<blk>", "不", "许", "p", "ush", "出", "去", "pu", "sh", "push"];
@@ -337,17 +338,6 @@ public class HotwordDecoderTests
         var decoder = new HotwordDecoder([], Pieces);
         Assert.True(decoder.IsEmpty);
         Assert.Null(decoder.Decode(Torn(-1.5f)));
-    }
-
-    [Fact]
-    public void EverySpellingWithTheFewestPiecesOrOneMore()
-    {
-        var index = new Dictionary<string, int>();
-        for (int i = 0; i < Pieces.Length; i++) index[Pieces[i]] = i;
-        var spellings = HotwordDecoder.Spellings(Text.Chars("push"), index, 4).Select(s => string.Join("|", s.Select(t => Pieces[t]))).ToList();
-        Assert.Equal("push", spellings[0]);
-        Assert.Equal(new HashSet<string> { "push", "p|ush", "pu|sh" }, spellings.ToHashSet());
-        Assert.Empty(HotwordDecoder.Spellings(Text.Chars("xyz"), index, 4));
     }
 
     [Fact]

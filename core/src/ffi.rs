@@ -174,6 +174,114 @@ pub unsafe extern "C" fn cadabra_text(request: *const c_char) -> *mut c_char {
     })
 }
 
+// MARK: - The hotword decoder
+
+pub struct Hotwords(crate::hotwords::Decoder);
+
+/// A decoder for these words with this model's pieces: {"words": [...], "pieces": [...]}. Null when the request
+/// isn't understood. Build one per word list; decoding doesn't change it.
+///
+/// # Safety
+/// `request` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_hotwords_new(request: *const c_char) -> *mut Hotwords {
+    #[derive(Deserialize)]
+    struct Request {
+        words: Vec<String>,
+        pieces: Vec<String>,
+    }
+    if request.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the caller passes a NUL-terminated string that stays valid for this call.
+    let Ok(text) = unsafe { CStr::from_ptr(request) }.to_str() else { return std::ptr::null_mut() };
+    let Ok(request) = serde_json::from_str::<Request>(text) else { return std::ptr::null_mut() };
+    catch_unwind(|| crate::hotwords::Decoder::new(&request.words, &request.pieces))
+        .map_or(std::ptr::null_mut(), |decoder| Box::into_raw(Box::new(Hotwords(decoder))))
+}
+
+/// # Safety
+/// `hotwords` must come from `cadabra_hotwords_new` and not have been freed already. Null is fine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_hotwords_free(hotwords: *mut Hotwords) {
+    if !hotwords.is_null() {
+        // SAFETY: made by Box::into_raw in `cadabra_hotwords_new`, freed once.
+        drop(unsafe { Box::from_raw(hotwords) });
+    }
+}
+
+/// Whether there is no word to favour (decoding then always answers null).
+///
+/// # Safety
+/// `hotwords` must come from `cadabra_hotwords_new`, or be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_hotwords_is_empty(hotwords: *const Hotwords) -> bool {
+    // SAFETY: valid or null, per the contract.
+    unsafe { hotwords.as_ref() }.is_none_or(|h| h.0.is_empty())
+}
+
+/// The best answer's token ids as JSON, `[3, 9, ...]`, or `null` when it spells no hotword (decode greedily
+/// then). `logp`: `frames` rows of `vocabulary` log-probabilities.
+///
+/// # Safety
+/// `hotwords` must come from `cadabra_hotwords_new`; `logp` must point to `frames * vocabulary` floats. The answer
+/// goes back to `cadabra_free_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_hotwords_decode(
+    hotwords: *const Hotwords,
+    logp: *const f32,
+    frames: usize,
+    vocabulary: usize,
+    blank: usize,
+) -> *mut c_char {
+    // SAFETY: valid or null, per the contract.
+    let Some(hotwords) = (unsafe { hotwords.as_ref() }) else { return error("null decoder") };
+    if logp.is_null() || frames == 0 || vocabulary == 0 || blank >= vocabulary {
+        return reply(Value::Null);
+    }
+    let Some(count) = frames.checked_mul(vocabulary) else { return error("too many scores") };
+    // SAFETY: the caller passes `frames * vocabulary` floats that stay valid for this call.
+    let logp = unsafe { std::slice::from_raw_parts(logp, count) };
+    match catch_unwind(AssertUnwindSafe(|| hotwords.0.decode(logp, frames, vocabulary, blank))) {
+        Ok(tokens) => reply(json!(tokens)),
+        Err(_) => error("internal error"),
+    }
+}
+
+/// Text ops for the hotword decoder's parts, for the case file.
+fn hotword_op(op: &str, request: &Value) -> Option<Result<Value, String>> {
+    let strings = |key: &str| -> Result<Vec<String>, String> {
+        serde_json::from_value(request.get(key).cloned().unwrap_or_default()).map_err(|e| format!("\"{key}\": {e}"))
+    };
+    Some(match op {
+        "hotwordSpellings" => (|| {
+            let pieces = strings("pieces")?;
+            let word = request.get("word").and_then(Value::as_str).ok_or("missing \"word\"")?;
+            let longest = request.get("longest").and_then(Value::as_u64).unwrap_or(4) as usize;
+            let mut index = std::collections::HashMap::new();
+            for (i, p) in pieces.iter().enumerate() {
+                index.entry(p.clone()).or_insert(i);
+            }
+            let spellings = crate::hotwords::spellings(&crate::text::chars(word), &index, longest, 12);
+            Ok(json!(spellings.iter().map(|s| s.iter().map(|&i| pieces[i].as_str()).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()))
+        })(),
+        "hotwordDecode" => (|| {
+            let pieces = strings("pieces")?;
+            let frames: Vec<std::collections::HashMap<String, f32>> =
+                serde_json::from_value(request.get("frames").cloned().unwrap_or_default()).map_err(|e| format!("\"frames\": {e}"))?;
+            let rest = request.get("rest").and_then(Value::as_f64).unwrap_or(-30.0) as f32;
+            let mut logp = Vec::with_capacity(frames.len() * pieces.len());
+            for frame in &frames {
+                logp.extend(pieces.iter().map(|p| frame.get(p).copied().unwrap_or(rest)));
+            }
+            let decoder = crate::hotwords::Decoder::new(&strings("words")?, &pieces);
+            let tokens = decoder.decode(&logp, frames.len(), pieces.len(), 0);
+            Ok(json!(tokens.map(|t| t.iter().map(|&i| pieces[i].as_str()).collect::<Vec<_>>().join("|"))))
+        })(),
+        _ => return None,
+    })
+}
+
 /// Answers one text request; the Rust tests call it too, so the case file goes through the same door.
 pub fn text_op(request: &Value) -> Result<Value, String> {
     use crate::{corrector, learned, text};
@@ -254,6 +362,6 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
         "vet" => json!(corrector::vet(s("original")?, s("corrected")?)),
         "respace" => json!(corrector::respace(s("text")?, s("original")?)),
         "dropsWords" => json!(corrector::drops_words(s("original")?, s("corrected")?, s("text")?)),
-        _ => return Err(format!("unknown op \"{op}\"")),
+        _ => return hotword_op(op, request).unwrap_or_else(|| Err(format!("unknown op \"{op}\""))),
     })
 }

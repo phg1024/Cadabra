@@ -2605,5 +2605,225 @@
   "system": "S",
   "user": "U",
   "expect": "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "op": "hotwordSpellings",
+  "word": "push",
+  "pieces": [
+   "<blk>",
+   "不",
+   "许",
+   "p",
+   "ush",
+   "出",
+   "去",
+   "pu",
+   "sh",
+   "push"
+  ],
+  "longest": 4,
+  "expect": [
+   "push",
+   "p|ush",
+   "pu|sh"
+  ],
+  "note": "every spelling with the fewest pieces or one more, fewest first"
+ },
+ {
+  "op": "hotwordSpellings",
+  "word": "xyz",
+  "pieces": [
+   "<blk>",
+   "不",
+   "许",
+   "p",
+   "ush",
+   "出",
+   "去",
+   "pu",
+   "sh",
+   "push"
+  ],
+  "longest": 4,
+  "expect": [],
+  "note": "no spelling"
+ },
+ {
+  "op": "hotwordDecode",
+  "words": [
+   "push"
+  ],
+  "pieces": [
+   "<blk>",
+   "不",
+   "许",
+   "p",
+   "ush",
+   "出",
+   "去",
+   "pu",
+   "sh",
+   "push"
+  ],
+  "frames": [
+   {
+    "不": -0.3,
+    "p": -1.5
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "许": -0.3,
+    "ush": -1.5
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "出": -0.1
+   },
+   {
+    "去": -0.1
+   },
+   {
+    "<blk>": -0.05
+   }
+  ],
+  "expect": "p|ush|出|去",
+  "note": "a hotword the model was torn about wins"
+ },
+ {
+  "op": "hotwordDecode",
+  "words": [
+   "push"
+  ],
+  "pieces": [
+   "<blk>",
+   "不",
+   "许",
+   "p",
+   "ush",
+   "出",
+   "去",
+   "pu",
+   "sh",
+   "push"
+  ],
+  "frames": [
+   {
+    "不": -0.3,
+    "p": -9
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "许": -0.3,
+    "ush": -9
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "出": -0.1
+   },
+   {
+    "去": -0.1
+   },
+   {
+    "<blk>": -0.05
+   }
+  ],
+  "expect": null,
+  "note": "a hotword the model barely heard doesn't: nothing spelled, the app keeps greedy decoding"
+ },
+ {
+  "op": "hotwordDecode",
+  "words": [],
+  "pieces": [
+   "<blk>",
+   "不",
+   "许",
+   "p",
+   "ush",
+   "出",
+   "去",
+   "pu",
+   "sh",
+   "push"
+  ],
+  "frames": [
+   {
+    "不": -0.3,
+    "p": -1.5
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "许": -0.3,
+    "ush": -1.5
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "出": -0.1
+   },
+   {
+    "去": -0.1
+   },
+   {
+    "<blk>": -0.05
+   }
+  ],
+  "expect": null,
+  "note": "no hotwords, no beam search"
+ },
+ {
+  "op": "hotwordDecode",
+  "words": [
+   "HomeLink"
+  ],
+  "pieces": [
+   "<blk>",
+   "mus",
+   "use",
+   "▁home",
+   "▁link",
+   "ho",
+   "me",
+   "link",
+   "里"
+  ],
+  "frames": [
+   {
+    "mus": -0.05
+   },
+   {
+    "<blk>": -0.05
+   },
+   {
+    "use": -0.05
+   },
+   {
+    "▁home": -0.5,
+    "ho": -1.5
+   },
+   {
+    "<blk>": -0.05,
+    "me": -1.0
+   },
+   {
+    "▁link": -0.5,
+    "link": -1.0
+   },
+   {
+    "里": -0.05
+   }
+  ],
+  "expect": "mus|use|▁home|link|里",
+  "note": "\"muse home link\" with HomeLink: running it on from \"use\" mustn't pay for losing the space"
  }
 ]

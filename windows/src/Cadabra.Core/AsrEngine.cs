@@ -36,6 +36,7 @@ public sealed class AsrEngine : IDisposable
         {
             net?.Dispose();
             net = null;
+            decoder?.Decoder.Dispose();
             decoder = null;
             this.language = language;
             if (modelDirectory == null) throw new FileNotFoundException(S.T("找不到模型文件：model.int8.onnx", "Model file not found: model.int8.onnx"));
@@ -118,7 +119,11 @@ public sealed class AsrEngine : IDisposable
         var clock = Stopwatch.StartNew();
         var scores = net.Run(samples, language.Code());
         var words = hotwords.Where(HotwordDecoder.Usable).ToList();
-        if (decoder == null || !decoder.Value.Words.SequenceEqual(words)) decoder = (words, new HotwordDecoder(words, net.Pieces));
+        if (decoder == null || !decoder.Value.Words.SequenceEqual(words))
+        {
+            decoder?.Decoder.Dispose();
+            decoder = (words, new HotwordDecoder(words, net.Pieces));
+        }
         var tokens = decoder.Value.Decoder.Decode(scores) ?? SenseVoiceNet.Greedy(scores);
         return new Transcript(Clean(net.TextOf(tokens)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
     }

@@ -16,6 +16,4 @@ public static class Text
         while (e.MoveNext()) list.Add((string)e.Current);
         return list;
     }
-
-    public static int Length(string s) => new StringInfo(s).LengthInTextElements;
 }
