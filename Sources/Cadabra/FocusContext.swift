@@ -47,9 +47,6 @@ struct FocusContext: Equatable {
     func words(limit: Int = 20) -> [String] {
         Core.text(["op": "contextWords", "before": before, "after": after, "limit": limit]) as? [String] ?? []
     }
-
-    /// For the correction model: the text with the cursor marked.
-    var prompt: String { "\(before)⟨光标⟩\(after)" }
 }
 
 private extension FocusContext {

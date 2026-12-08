@@ -71,7 +71,9 @@ second at most.
    2. Learned fixes (`core/src/learned.rs`, the same `cadabra_text` call): when one is learned, which apply by
       themselves and how, what the model and the speech decoder are told, the vocabulary list. The apps keep the
       list and its file (ids, dates) and pass it in with each call; the core hands back the list afterwards.
-   3. The corrector's prompts and output checks (the model itself stays in llama.cpp).
+   3. The corrector's prompts and output checks (`core/src/corrector.rs`): what the model is asked for
+      correcting, translating and rewriting (both apps' prompts were the same text), the chat wrappers, and what
+      of its answer goes through. The model itself stays in llama.cpp in each app.
    4. The hotword decoder: it works on the recognizer's whole score table, so it needs a call that passes
       numbers, not JSON.
 

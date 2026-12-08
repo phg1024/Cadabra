@@ -32,9 +32,6 @@ public sealed record FocusContext(string Before, string After)
         (CoreLib.Text(new JsonObject { ["op"] = "contextWords", ["before"] = Before, ["after"] = After, ["limit"] = limit }) as JsonArray ?? [])
             .Select(w => w!.GetValue<string>()).ToList();
 
-    /// <summary>For the correction model: the text with the cursor marked.</summary>
-    public string Prompt => $"{Before}⟨光标⟩{After}";
-
     static FocusContext? Of(JsonNode? parts) =>
         parts is JsonObject o ? new FocusContext(o["before"]?.GetValue<string>() ?? "", o["after"]?.GetValue<string>() ?? "") : null;
 }

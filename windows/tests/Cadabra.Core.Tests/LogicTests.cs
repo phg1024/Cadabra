@@ -126,93 +126,17 @@ public class LearnedFixesTests
 
 public class CorrectorTests
 {
+    // What the model is asked and what of its answer goes through are in the shared cases (Tests/text-cases.json).
     [Fact]
-    public void VetUndoesTranslatingEnglish()
+    public void TheWrappersAnswer()
     {
-        Assert.Equal("Eruption", Corrector.Vet("Eruption", "喷发"));
-        Assert.Equal("pi", Corrector.Vet("派", "pi"));
-        Assert.Equal("dictation", Corrector.Vet("dation", "dictation"));
-    }
-
-    [Fact]
-    public void WordsAddedOutOfNothingAreUndone()
-    {
-        Assert.Equal("", Corrector.Vet("", "上一句话。"));
-        Assert.Equal("，", Corrector.Vet("", "，"));
-        var text = "这个功能下周再上线，先把文档写完。";
-        Assert.Equal(text, Corrector.Answer("上一句话。" + text, text));
-    }
-
-    [Fact]
-    public void VetUndoesSwapsThatDontSoundAlike()
-    {
-        Assert.Equal("拳头", Corrector.Vet("拳头", "苹果"));
-        Assert.Equal("engine", Corrector.Vet("engine", "model"));
-        Assert.Equal("系统", Corrector.Vet("时现", "系统"));
-        Assert.Equal("commit", Corrector.Vet("肯贝", "commit"));
-        Assert.Equal("4", Corrector.Vet("四", "4"));
-        Assert.Equal("GitHub", Corrector.Vet("github", "GitHub"));
-    }
-
-    [Fact]
-    public void VetUndoesSpacingChanges()
-    {
-        Assert.Equal(" ", Corrector.Vet(" ", "  "));
-        Assert.Equal("", Corrector.Vet("", " "));
-        Assert.Equal("pi", Corrector.Vet("派", " pi "));
-        Assert.Equal(" pi", Corrector.Vet(" 派", " pi"));
-    }
-
-    [Fact]
-    public void RespaceDropsSpacesBetweenChineseAndEnglish()
-    {
-        Assert.Equal("用pi打印", Corrector.Respace("用 pi 打印", "用派打印"));
-        Assert.Equal("用3D打印", Corrector.Respace("用 3D 打印", "用3D打印"));
-    }
-
-    [Fact]
-    public void RespaceKeepsSpacesTheRecognizerHad()
-    {
-        Assert.Equal("用 pi 打印", Corrector.Respace("用 pi 打印", "用 pi 打印"));
-        Assert.Equal("hello world", Corrector.Respace("hello world", "hello word"));
-    }
-
-    [Fact] public void AnswerStripsThinkingAndTags() => Assert.Equal("我的pi要接显示屏", Corrector.Answer("<think>\n\n</think>\n\n<text>我的pi要接显示屏</text>", "我的派要接显示屏"));
-    [Fact] public void AnswerKeepsEnglishTheModelTranslated() => Assert.Equal("火山Eruption了吗", Corrector.Answer("<text>火山喷发了吗</text>", "火山Eruption了吗"));
-
-    [Fact]
-    public void AnswerDropsWhatTheModelSaysAroundIt()
-    {
-        Assert.Equal("改完记得push到远端。", Corrector.Answer("好的，以下是修改后的文字：改完记得push到远端。如果还有其他需要请告诉我。", "改完记得不许到远端。"));
+        Assert.Equal("我的pi要接显示屏", Corrector.Answer("<text>我的pi要接显示屏</text>", "我的派要接显示屏"));
+        Assert.Equal("拿ender打支架", Corrector.Answer("<text>拿push打支架</text>", "拿ender打支架", ["ender"]));
         Assert.Null(Corrector.Answer("", "改完记得不许到远端。"));
+        Assert.Equal("Move it to 4 pm.", Corrector.Translation("<text>Move it to 4 pm.</text>"));
+        Assert.Null(Corrector.Translation("帮我把明天的会改到四点"));
+        Assert.Equal("好的，明天见。", Corrector.CleanRewrite("“好的，明天见。”"));
     }
-
-    [Fact]
-    public void WordsTakenOutAreKeptUnlessTheyWereAStutter()
-    {
-        Assert.Equal("他特别喜欢，特别有成就感。", Corrector.Answer("他特别喜欢，有成就感。", "他特别喜欢，特别有成就感。"));
-        Assert.Equal("还打开了电脑，惊呆了。", Corrector.Answer("还打开了电脑，惊呆。", "还打开了电脑，惊呆了。"));
-        Assert.Equal("你让他重新画了吗？", Corrector.Answer("你让他重新画了吗？", "你让你让他重新画了吗？"));
-        Assert.Equal("把英文改一下", Corrector.Answer("把英文改一下", "把英英文改一下"));
-        Assert.Equal("check the log", Corrector.Answer("check the log", "check the the log"));
-        Assert.Equal("好的，就这样", Corrector.Answer("好的，就这样", "好的就这样"));
-    }
-
-    [Fact]
-    public void AnswerKeepsTheUsersTermsWhereTheyWere()
-    {
-        string[] keep = ["ender", "push", "commit"];
-        Assert.Equal("拿ender打支架", Corrector.Answer("<text>拿push打支架</text>", "拿ender打支架", keep));
-        Assert.Equal("拿Ender打支架", Corrector.Answer("<text>拿Ender打支架</text>", "拿ender打支架", keep));
-        Assert.Equal("改完记得push到远端", Corrector.Answer("<text>改完记得push到远端</text>", "改完记得不许到远端", keep));
-        Assert.Equal("用dwin的屏", Corrector.Answer("<text>用dwin的屏</text>", "用对应的屏", ["dwin"]));
-    }
-
-    [Fact]
-    public void AnswerCountsEnglishWordsAsWordsNotLetters() =>
-        Assert.Equal("还没有push到远端的commit有几个？", Corrector.Answer("还没有 push 到远端的 commit 有几个？", "还没有铺到远端的肯贝有几个？"));
-
-    [Fact] public void AnswerAllowsShortPhrasesSomeSlack() => Assert.Equal("Aloha!", Corrector.Answer("Aloha!", "啊lo下。"));
 
     [Fact]
     public void OnlyABigModelIsPutToRest()
@@ -222,41 +146,6 @@ public class CorrectorTests
         Assert.True(Corrector.Rests(36 * gb, 64 * gb));
         Assert.True(Corrector.Rests(21 * gb, 48 * gb));
         Assert.False(Corrector.Rests(3 * gb, 16 * gb));
-    }
-
-    [Fact]
-    public void ThePromptCarriesTheHintsAndTheContext()
-    {
-        var prompt = Corrector.SystemPrompt("Bambu", new Hints("不许 → push", "模型 → 波形"), new FocusContext("你看看", "吧"));
-        Assert.Contains("说话人常用的词：Bambu", prompt);
-        Assert.Contains("照着改：不许 → push", prompt);
-        Assert.Contains("仅供参考", prompt);
-        Assert.Contains("你看看⟨光标⟩吧", prompt);
-        Assert.DoesNotContain("仅供参考", Corrector.SystemPrompt("", new Hints("a → b"), null));
-        Assert.DoesNotContain("改过", Corrector.SystemPrompt("", default, null));   // no hints at all
-    }
-}
-
-public class RewriteTests
-{
-    [Fact]
-    public void CleanRewriteLeavesJustTheText()
-    {
-        Assert.Equal("See you at 3.", Corrector.CleanRewrite("<think>\n\n</think>\n\nSee you at 3."));
-        Assert.Equal("- one\n- two", Corrector.CleanRewrite("```markdown\n- one\n- two\n```"));
-        Assert.Equal("好的，明天见。", Corrector.CleanRewrite("“好的，明天见。”"));
-        Assert.Equal("\"a\" and \"b\"", Corrector.CleanRewrite("\"a\" and \"b\""));   // not one quote around it all
-        Assert.Equal("改好了", Corrector.CleanRewrite("<文字>改好了</文字>"));
-    }
-
-    [Fact]
-    public void TranslationIsEnglishOrNothing()
-    {
-        Assert.Equal("Move tomorrow's meeting to 4 pm.", Corrector.Translation("<think>\n\n</think>\n\n<text>Move tomorrow's meeting to 4 pm.</text>"));
-        Assert.Equal("Ask Peter to bring the projector.", Corrector.Translation("“Ask Peter to bring the projector.”"));
-        Assert.Equal("Tell 张伟 the build is green.", Corrector.Translation("Tell 张伟 the build is green."));   // a name left as written
-        Assert.Null(Corrector.Translation("帮我把明天的会改到四点"));   // not translated
-        Assert.Null(Corrector.Translation("   "));
     }
 }
 

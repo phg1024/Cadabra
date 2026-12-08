@@ -176,8 +176,11 @@ pub unsafe extern "C" fn cadabra_text(request: *const c_char) -> *mut c_char {
 
 /// Answers one text request; the Rust tests call it too, so the case file goes through the same door.
 pub fn text_op(request: &Value) -> Result<Value, String> {
-    use crate::{learned, text};
+    use crate::{corrector, learned, text};
     let s = |key: &str| request.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing \"{key}\""));
+    // Optional text: empty when left out.
+    let o = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or("");
+    let prompt = |(system, user): (String, String)| json!({ "system": system, "user": user });
     let op = s("op")?;
     let fixes = || -> Result<Vec<learned::Fix>, String> {
         serde_json::from_value(request.get("fixes").cloned().unwrap_or_else(|| json!([]))).map_err(|e| format!("\"fixes\": {e}"))
@@ -236,6 +239,21 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
         "describeFixes" => json!(fixes()?.iter().map(|f| json!({
             "core": f.core(), "confirmed": f.confirmed(), "applies": f.applies(), "soundsAlike": f.sounds_alike()
         })).collect::<Vec<_>>()),
+        "correctPrompt" => prompt(corrector::correct_prompt(s("text")?, o("vocabulary"), o("sure"), o("once"), o("before"), o("after"))),
+        "translatePrompt" => prompt(corrector::translate_prompt(s("text")?, o("vocabulary"), o("sure"), o("before"), o("after"))),
+        "rewritePrompt" => prompt(corrector::rewrite_prompt(o("selection"), s("instruction")?, o("before"), o("after"))),
+        "qwenFourPrompt" => json!(corrector::qwen_four_prompt(s("system")?, s("user")?)),
+        "chatmlPrompt" => json!(corrector::chatml_prompt(s("system")?, s("user")?)),
+        "answer" => {
+            let keep: Vec<String> = serde_json::from_value(request.get("keep").cloned().unwrap_or_else(|| json!([])))
+                .map_err(|e| format!("\"keep\": {e}"))?;
+            json!(corrector::answer(s("output")?, s("text")?, &keep))
+        }
+        "translation" => json!(corrector::translation(s("output")?)),
+        "cleanRewrite" => json!(corrector::clean_rewrite(s("output")?)),
+        "vet" => json!(corrector::vet(s("original")?, s("corrected")?)),
+        "respace" => json!(corrector::respace(s("text")?, s("original")?)),
+        "dropsWords" => json!(corrector::drops_words(s("original")?, s("corrected")?, s("text")?)),
         _ => return Err(format!("unknown op \"{op}\"")),
     })
 }
