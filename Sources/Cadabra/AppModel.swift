@@ -437,7 +437,7 @@ final class AppModel: ObservableObject {
                     log.notice("recognized in \(Int(transcript.latency * 1000)) ms")
                 }
                 guard !Task.isCancelled else { return }
-                let (text, id) = deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
+                let (text, id) = await deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
                                          live: typingLive, learn: translated == nil)
                 if untranslated, !isRecording {
                     hud.flash(.message(t("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"), symbol: "exclamationmark.triangle"))
@@ -577,7 +577,7 @@ final class AppModel: ObservableObject {
                                                                 context: selected.isEmpty ? context : nil)
                 log.notice("rewrote \(selected.count) characters into \(result.count) in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
                 guard !Task.isCancelled else { return }
-                deliver(instruction, text: result, to: target, dictated: false)
+                await deliver(instruction, text: result, to: target, dictated: false)
             } catch {
                 if !isRecording { hud.flash(.message(error.localizedDescription, symbol: "exclamationmark.triangle")) }
             }
@@ -590,7 +590,7 @@ final class AppModel: ObservableObject {
     /// `live`: the words may already be in the field (`LiveTyper`); they are turned into the final text there.
     /// `learn`: the user's fixes to it are mishearings to learn from (not for a translation).
     private func deliver(_ transcript: Transcript, text recognized: String, to target: TextInjector.Target?, dictated: Bool = true,
-                         live: Bool = false, learn: Bool = true) -> (String, UUID?) {
+                         live: Bool = false, learn: Bool = true) async -> (String, UUID?) {
         var text = recognized
         if dictated, prefs.dropTrailingPeriod, let last = text.last, "。.".contains(last) { text.removeLast() }
         guard !text.isEmpty else {
@@ -602,11 +602,12 @@ final class AppModel: ObservableObject {
         var refusal: TextInjector.Refusal? = .noAccess
         var leftBehind = false
         if live, !typer.typed.isEmpty {
-            if typer.finish(with: text, restoreClipboard: prefs.restoreClipboard) {
+            if await typer.finish(with: text, restoreClipboard: prefs.restoreClipboard) {
                 refusal = nil
             } else {
-                // Part of it is already in a field that can't be reached now: pasting all of it on top
-                // would write the start twice, so it only goes on the clipboard.
+                // Part of it is already in a field that can't be reached now, or that no longer shows it before
+                // the caret: pasting all of it on top would write the start twice, and deleting blind could
+                // take the user's own text, so it only goes on the clipboard.
                 leftBehind = true
                 refusal = .focusMoved
             }
@@ -637,7 +638,7 @@ final class AppModel: ObservableObject {
         if !isRecording {
             switch refusal {
             case .focusMoved where leftBehind:
-                hud.flash(.message(t("输入框换了：完整结果已复制，⌘V 粘贴", "The field changed: the whole text is copied, press ⌘V"), symbol: "doc.on.clipboard"))
+                hud.flash(.message(t("没有改动输入框：完整结果已复制，⌘V 粘贴", "Left the field as it was: the whole text is copied, press ⌘V"), symbol: "doc.on.clipboard"))
             case .focusMoved: hud.flash(.message(t("窗口换了，没有粘贴：已复制，⌘V 粘贴", "Focus moved, so nothing was pasted. Copied: press ⌘V"), symbol: "doc.on.clipboard"))
             case .secureField: hud.flash(.message(t("密码框里不粘贴：已复制", "Not pasted into a password field. Copied"), symbol: "lock"))
             default: hud.flash(.done(text, pasted: pasted))

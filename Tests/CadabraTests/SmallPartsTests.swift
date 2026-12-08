@@ -181,3 +181,19 @@ struct HUDPlacementTests {
         #expect(HUDController.origin(near: right, in: screen).x == screen.maxX - HUDController.size.width)
     }
 }
+
+struct LiveTypingTests {
+    @Test func fieldTextCountsAsTheSameDespiteSpacesAndLineEnds() {
+        #expect(TextInjector.sameText("hello\u{00A0}", "hello "))
+        #expect(TextInjector.sameText("a\r\nb", "a\nb"))
+        #expect(TextInjector.sameText("a\rb", "a\nb"))
+        #expect(!TextInjector.sameText("今天天气", "今天天气很好"))
+        #expect(!TextInjector.sameText("abc", "abd"))
+    }
+
+    @Test func onlyTheChangedEndIsRetyped() {
+        #expect(LiveTyper.shared("今天天气不错", "今天天气很好") == 4)
+        #expect(LiveTyper.shared("", "abc") == 0)
+        #expect(LiveTyper.shared("abc", "abc") == 3)
+    }
+}
