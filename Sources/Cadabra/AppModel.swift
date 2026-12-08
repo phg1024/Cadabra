@@ -76,7 +76,10 @@ final class AppModel: ObservableObject {
     /// (`LivePreview.field`), and the field's app at the start.
     private struct Dictation {
         let id: UInt64
+        /// Its words go into the field as they come (until that stops).
         var live: Bool
+        /// It started typing live: even after that stopped, the core may still finish or take back its draft.
+        let drafted: Bool
         let target: TextInjector.Target?
     }
     /// The one being recorded.
@@ -333,7 +336,7 @@ final class AppModel: ObservableObject {
         let liveWanted = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && target != nil
             && target?.remote != true && AXIsProcessTrusted()
         let started = dictations.start(liveWanted: liveWanted)
-        let dictation = Dictation(id: started.id, live: started.live, target: target)
+        let dictation = Dictation(id: started.id, live: started.live, drafted: started.live, target: target)
         current = dictation
         open[dictation.id] = dictation
         if dictation.live, let target { TextInjector.exposeAccessibility(of: target.pid) }
@@ -392,7 +395,7 @@ final class AppModel: ObservableObject {
         let target = TextInjector.Target.current()
         var context = prefs.useContext && (prefs.hotwords || prefs.correction) ? FocusContext.read() : nil
         // From here on everything about this dictation goes by its id: the next recording may start any time.
-        let dictation = current ?? Dictation(id: 0, live: false, target: nil)
+        let dictation = current ?? Dictation(id: 0, live: false, drafted: false, target: nil)
         current = nil
         let typed = dictations.stop(dictation.id)
         // What live typing put in the field is this dictation, not the text around it: given it as context,
@@ -537,6 +540,7 @@ final class AppModel: ObservableObject {
                 LiveField.perform(backspaces: backspaces, insert: insert, restoreAfter: 5)
                 liveText = ""
             case .bar:
+                log.notice("live typing stopped; the bar shows the words")
                 current?.live = false
                 open[dictation.id]?.live = false
                 liveText = text
@@ -699,9 +703,9 @@ final class AppModel: ObservableObject {
         return (text, id)
     }
 
-    /// The field as the core needs it for this dictation; not read at all for one that typed nothing live.
+    /// The field as the core needs it for this dictation; not read at all for one that never typed live.
     private func field(of dictation: Dictation) -> Dictations.Field {
-        dictation.live ? LiveField.read(dictation.target) : Dictations.Field(focus: .moved, before: nil, selected: false)
+        dictation.drafted ? LiveField.read(dictation.target) : Dictations.Field(focus: .moved, before: nil, selected: false)
     }
 
     /// Takes back what a dictation typed into the field (if the field still shows it right before the caret)

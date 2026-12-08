@@ -9,9 +9,14 @@
 //!
 //! ```text
 //! start ──▶ live (nothing else pending, the app wants it) or not (the bar shows the words)
-//! preview ──▶ edit │ wait (the last edit hasn't shown up yet) │ bar (live typing stops for good)
+//! preview ──▶ edit │ wait (the last edit hasn't shown up yet) │ bar (live typing stops for the rest of the recording)
 //! stop (the key was released) ──▶ recognizing; answers what of it is in the field
 //! deliver ──▶ edit (draft → final text) │ retry (the last edit is on its way) │ copy (draft left alone) │ paste (no draft)
+//!
+//! A field too slow to show a long edit in time stops live typing, but only until the end: if the field
+//! shows the draft by then, the draft still becomes the final text (and a cancelled one still comes out).
+//! Live typing that stopped because the focus left, or for a field that can't be read, never touches the
+//! field again.
 //! cancel ──▶ edit (the draft comes out) │ retry (once) │ none
 //! ```
 
@@ -20,9 +25,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// How long the field may go without showing the typed words before live typing stops.
+/// How long the field may go without showing the typed words before live typing stops…
 pub const GIVE_UP_AFTER: f64 = 2.0;
-/// At the end, how long to wait for the last edit to show up before leaving the field alone.
+/// …and longer by this much for each key of the last edit (a backspace or a character): some apps take
+/// their time with a long one, as when recognition changes its mind about the start of a long sentence.
+pub const PER_KEY: f64 = 0.03;
+/// At the end, how long to wait for the last edit to show up before leaving the field alone (and `PER_KEY`
+/// more for each of its keys).
 pub const FINISH_WAIT: f64 = 0.6;
 /// How often to look again meanwhile.
 pub const FINISH_POLL: f64 = 0.06;
@@ -106,8 +115,12 @@ enum Stage {
 #[derive(Clone, Debug)]
 struct Dictation {
     stage: Stage,
-    /// Not typing live (never was, or gave up): nothing more is typed or deleted.
+    /// Not typing live (never was, or gave up): nothing more is typed while recording.
     stopped: bool,
+    /// Stopped only because the field was slow to show the draft: at the end it may still be finished.
+    lagging: bool,
+    /// Keys of the last edit (backspaces and characters), for how long to wait for it.
+    last_keys: usize,
     /// What this dictation has put in the field.
     typed: String,
     /// Since when the field hasn't shown `typed` before the caret.
@@ -155,6 +168,8 @@ impl Dictations {
                     Dictation {
                         stage: Stage::Recording,
                         stopped: !live,
+                        lagging: false,
+                        last_keys: 0,
                         typed: String::new(),
                         unconfirmed_since: None,
                         deliver_deadline: None,
@@ -218,25 +233,32 @@ impl Dictation {
         }
         // Most often the last edit hasn't landed yet: leave the field alone this time.
         let since = *self.unconfirmed_since.get_or_insert(now);
-        if now - since > GIVE_UP_AFTER { self.stop() } else { Action::Wait }
+        if now - since > GIVE_UP_AFTER + PER_KEY * self.last_keys as f64 {
+            let action = self.stop();
+            self.lagging = true;
+            action
+        } else {
+            Action::Wait
+        }
     }
 
     fn deliver(&mut self, text: String, field: &Field, now: f64) -> Action {
         if self.typed.is_empty() {
             return Action::Paste;
         }
-        if self.stopped || field.focus != Focus::Same {
+        if (self.stopped && !self.lagging) || field.focus != Focus::Same {
             return Action::Copy;
         }
         if shows(field, &self.typed) {
             return self.edit_to(text, true);
         }
-        let deadline = *self.deliver_deadline.get_or_insert(now + FINISH_WAIT);
+        let wait = FINISH_WAIT + PER_KEY * self.last_keys as f64;
+        let deadline = *self.deliver_deadline.get_or_insert(now + wait);
         if now < deadline { Action::Retry { after: FINISH_POLL } } else { Action::Copy }
     }
 
     fn clear(&mut self, field: &Field) -> Action {
-        if self.typed.is_empty() || self.stopped || field.focus != Focus::Same {
+        if self.typed.is_empty() || (self.stopped && !self.lagging) || field.focus != Focus::Same {
             return Action::None;
         }
         if shows(field, &self.typed) {
@@ -251,12 +273,14 @@ impl Dictation {
 
     fn stop(&mut self) -> Action {
         self.stopped = true;
+        self.lagging = false;
         Action::Bar
     }
 
     /// Only after `shows` found `typed` right before the caret (or with nothing typed yet).
     fn edit_to(&mut self, text: String, last: bool) -> Action {
         let (backspaces, insert) = edit(&self.typed, &text);
+        self.last_keys = backspaces + insert.graphemes(true).count();
         self.typed = text;
         if backspaces == 0 && insert.is_empty() && !last {
             return Action::None;

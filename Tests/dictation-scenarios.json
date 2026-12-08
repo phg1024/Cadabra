@@ -47,7 +47,7 @@
       ]
     },
     {
-      "name": "The field stops showing the typed words for 2 s (the caret moved): live typing stops, nothing is deleted",
+      "name": "The field stops showing the typed words for 2 s (and 0.03 s for each key of the last edit): live typing stops; nothing is deleted until the field shows the draft again",
       "steps": [
         { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
         { "t": 1, "event": { "type": "preview", "id": 1, "text": "first draft", "field": { "focus": "same", "before": "my own words " } },
@@ -56,13 +56,43 @@
           "expect": { "type": "wait" } },
         { "t": 3, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
           "expect": { "type": "wait" } },
-        { "t": 4.1, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
+        { "t": 4.3, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
+          "expect": { "type": "wait" } },
+        { "t": 4.4, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own" } },
           "expect": { "type": "bar" } },
         { "t": 4.5, "event": { "type": "preview", "id": 1, "text": "first drafts", "field": { "focus": "same", "before": "my own words first draft" } },
           "expect": { "type": "bar" } },
         { "t": 5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "first draft" } },
         { "t": 6, "event": { "type": "deliver", "id": 1, "text": "First drafts.", "field": { "focus": "same", "before": "my own words first draft" } },
-          "expect": { "type": "copy" } }
+          "expect": { "type": "edit", "backspaces": 11, "insert": "First drafts.", "last": true } }
+      ]
+    },
+    {
+      "name": "A field too slow for live typing whose draft never shows up again: left alone and copied; cancelled, it comes out once it shows",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "abcdefghij", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "abcdefghij", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "abcdefghijk", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "wait" } },
+        { "t": 4.4, "event": { "type": "preview", "id": 1, "text": "abcdefghijk", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "bar" } },
+        { "t": 5, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "abcdefghij" } },
+        { "t": 6, "event": { "type": "deliver", "id": 1, "text": "Abcdefghijk.", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "retry", "after": 0.06 } },
+        { "t": 6.85, "event": { "type": "deliver", "id": 1, "text": "Abcdefghijk.", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "retry", "after": 0.06 } },
+        { "t": 6.95, "event": { "type": "deliver", "id": 1, "text": "Abcdefghijk.", "field": { "focus": "same", "before": "abc" } },
+          "expect": { "type": "copy" } },
+        { "t": 10, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } },
+        { "t": 11, "event": { "type": "preview", "id": 2, "text": "draft", "field": { "focus": "same", "before": "mine " } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "draft", "last": false } },
+        { "t": 14, "event": { "type": "preview", "id": 2, "text": "drafts", "field": { "focus": "same", "before": "mine dr" } },
+          "expect": { "type": "wait" } },
+        { "t": 16.5, "event": { "type": "preview", "id": 2, "text": "drafts", "field": { "focus": "same", "before": "mine dr" } },
+          "expect": { "type": "bar" } },
+        { "t": 17, "event": { "type": "cancel", "id": 2, "field": { "focus": "same", "before": "mine draft" } },
+          "expect": { "type": "edit", "backspaces": 5, "insert": "", "last": true } }
       ]
     },
     {
@@ -79,7 +109,7 @@
       ]
     },
     {
-      "name": "At the end the field never shows the draft: leave it alone after 0.6 s and copy",
+      "name": "At the end the field never shows the draft: leave it alone after 0.6 s (and 0.03 s for each key of the last edit) and copy",
       "steps": [
         { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
         { "t": 1, "event": { "type": "preview", "id": 1, "text": "abc", "field": { "focus": "same", "before": "" } },
@@ -89,7 +119,7 @@
           "expect": { "type": "retry", "after": 0.06 } },
         { "t": 2.5, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
           "expect": { "type": "retry", "after": 0.06 } },
-        { "t": 2.61, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
+        { "t": 2.7, "event": { "type": "deliver", "id": 1, "text": "ABC.", "field": { "focus": "same", "before": "ab" } },
           "expect": { "type": "copy" } }
       ]
     },

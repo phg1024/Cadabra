@@ -55,6 +55,8 @@ internal sealed class AppController : IDisposable
     sealed record Dictation(ulong Id, TextInjector.Target? Target)
     {
         public bool Live { get; set; }
+        /// <summary>It started typing live: even after that stopped, the core may still finish or take back its draft.</summary>
+        public bool Drafted { get; init; }
     }
     /// <summary>The one being recorded.</summary>
     Dictation? current;
@@ -219,7 +221,7 @@ internal sealed class AppController : IDisposable
         // Into the field only when nothing earlier is still on its way there (the core checks that).
         var target = TextInjector.Target.Current();
         var (id, live) = dictations.Start(Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate && target != null);
-        current = new Dictation(id, target) { Live = live };
+        current = new Dictation(id, target) { Live = live, Drafted = live };
         open[id] = current;
         hud.LiveText = "";
         if (Prefs.LivePreview != LivePreview.Off) previewTimer.Start();
@@ -423,6 +425,7 @@ internal sealed class AppController : IDisposable
                     hud.LiveText = "";
                     break;
                 case Dictations.ActionKind.Bar:
+                    Cadabra.Log.Write("live typing stopped; the bar shows the words");
                     session.Live = false;
                     hud.LiveText = text;
                     break;
@@ -597,8 +600,8 @@ internal sealed class AppController : IDisposable
         }
     }
 
-    /// <summary>The field as the core needs it for this dictation; not read at all for one that typed nothing live.</summary>
-    static Dictations.Field FieldOf(Dictation dictation) => dictation.Live ? LiveField.Read(dictation.Target) : Dictations.Field.Moved;
+    /// <summary>The field as the core needs it for this dictation; not read at all for one that never typed live.</summary>
+    static Dictations.Field FieldOf(Dictation dictation) => dictation.Drafted ? LiveField.Read(dictation.Target) : Dictations.Field.Moved;
 
     /// <summary>
     /// Takes back what a dictation typed into the field (if the field still shows it right before the caret) and

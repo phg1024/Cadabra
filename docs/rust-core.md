@@ -60,8 +60,11 @@ second at most.
    - Answers: `edit {backspaces, insert}` (backspaces count whole characters), `wait`, `bar` (live typing over for
      this dictation), `retry {after}`, `copy` (leave the field alone), `paste`.
    - Rules: live only when nothing earlier is still on its way; nothing is deleted unless the field shows exactly
-     what was typed right before the caret; give up after 2 s without seeing it; at the end wait up to 0.6 s for
-     the last edit, then copy instead; a cancelled draft comes out only once the field shows it.
+     what was typed right before the caret; give up after 2 s without seeing it (plus 0.03 s for each key of the
+     last edit, for apps slow with a long one); at the end wait up to 0.6 s (plus the same) for the last edit,
+     then copy instead; a cancelled draft comes out only once the field shows it. Live typing that gave up only
+     because the field was slow still gets its draft finished (or taken back) at the end if the field shows it
+     then; one that gave up because the focus left never touches the field again.
    The Mac pastes the inserts (past an input method); Windows types them as Unicode characters.
 3. Pure text logic, in batches, each with the existing tests of both sides merged into one case file:
    1. Text tools (`core/src/text.rs`, `cadabra_text` with an `op`, cases in `Tests/text-cases.json`): how text
