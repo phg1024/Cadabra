@@ -585,7 +585,7 @@ struct VocabularySettings: View {
                             .labelsHidden()
                     }
                     ForEach(shown) { fix in
-                        LearnedFixRow(fix: fix) { learned.delete(fix) }
+                        LearnedFixRow(fix: fix, applies: learned.applying.contains(fix.id)) { learned.delete(fix) }
                     }
                 }
             } header: {
@@ -613,7 +613,7 @@ struct VocabularySettings: View {
         let query = filter.trimmingCharacters(in: .whitespaces).lowercased()
         return learned.fixes
             .filter { query.isEmpty || $0.heard.lowercased().contains(query) || $0.meant.lowercased().contains(query) }
-            .sorted { ($0.applies ? 1 : 0, $0.lastSeen) > ($1.applies ? 1 : 0, $1.lastSeen) }
+            .sorted { (learned.applying.contains($0.id) ? 1 : 0, $0.lastSeen) > (learned.applying.contains($1.id) ? 1 : 0, $1.lastSeen) }
     }
 
     private func add() {
@@ -652,6 +652,7 @@ private struct TermChip: View {
 
 private struct LearnedFixRow: View {
     let fix: LearnedFix
+    let applies: Bool
     var onDelete: () -> Void
 
     var body: some View {
@@ -661,11 +662,11 @@ private struct LearnedFixRow: View {
             Text(fix.meant)
             Spacer()
             Text(t("\(fix.count) 次", "×\(fix.count)")).font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
-            Text(fix.applies ? t("自动替换", "applied") : t("提示", "hint"))
+            Text(applies ? t("自动替换", "applied") : t("提示", "hint"))
                 .font(.system(size: 11))
                 .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Capsule().fill(fix.applies ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06)))
-                .foregroundStyle(fix.applies ? Color.accentColor : Color.secondary)
+                .background(Capsule().fill(applies ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06)))
+                .foregroundStyle(applies ? Color.accentColor : Color.secondary)
             Button(action: onDelete) { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.borderless).foregroundStyle(.tertiary)
                 .help(t("忘掉这条", "Forget this one"))

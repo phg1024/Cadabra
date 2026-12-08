@@ -5,6 +5,10 @@ namespace Cadabra.Tests;
 
 // Ported from the Mac version's tests (Tests/CadabraTests), same cases and expectations.
 
+/// <summary>
+/// What is learned and applied is in the shared cases (Tests/text-cases.json, run by TextCasesTests); these are
+/// the app's own parts: the list, its file, and ids and dates kept across a call into the core.
+/// </summary>
 public class LearnedFixesTests
 {
     static LearnedFix Fix(string heard, string meant, int count = LearnedFixes.ConfirmAt) =>
@@ -13,54 +17,40 @@ public class LearnedFixesTests
     static string TempFile() => Path.Combine(Path.GetTempPath(), $"learned-{Guid.NewGuid()}.json");
 
     [Fact]
-    public void LearningTheSameFixAgainConfirmsIt()
+    public void LearningTheSameFixAgainConfirmsItAndKeepsItsId()
     {
         var learned = new LearnedFixes(null);
         learned.Learn("试试Jaba吧", "试试Java吧");
+        var id = learned.Fixes[0].Id;
         Assert.Equal(new[] { 1 }, learned.Fixes.Select(f => f.Count));
         Assert.Equal("再说一次Jaba", learned.Apply("再说一次Jaba"));
         learned.Learn("Jaba好用", "Java好用");
         Assert.Equal(new[] { 2 }, learned.Fixes.Select(f => f.Count));
+        Assert.Equal(id, learned.Fixes[0].Id);
         Assert.Equal("再说一次Java", learned.Apply("再说一次Jaba"));
-    }
-
-    [Fact]
-    public void AFixMadeInHistoryIsConfirmedAtOnce()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("用不许", "用push", LearnedFixes.ConfirmAt);
-        Assert.True(learned.Fixes[0].Confirmed);
-    }
-
-    [Fact]
-    public void ChangingYourMindDropsTheOppositeFix()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("问杰森一下", "问JSON一下");
-        learned.Learn("问JSON一下", "问杰森一下");
-        Assert.Equal(new[] { "JSON → 杰森" }, learned.Fixes.Select(f => $"{f.Heard} → {f.Meant}"));
+        Assert.Equal(new Hints("Jaba → Java"), learned.HintsFor("Jaba"));
+        Assert.Equal(new[] { "Java" }, learned.Hotwords);
+        Assert.Equal(new[] { "Bambu", "Java" }, learned.Keep("Bambu"));
     }
 
     [Fact]
     public void RewordingIsNotLearned()
     {
         var learned = new LearnedFixes(null);
-        learned.Learn("我们用电脑来做", "我们用手机来做");
-        learned.Learn("OK", "Sure");
-        learned.Learn("the engine is slow", "the model is slow");
+        Assert.Empty(learned.Learn("我们用电脑来做", "我们用手机来做"));
         Assert.Empty(learned.Fixes);
-        learned.Learn("问派森吧", "问Python吧");
-        Assert.Equal(new[] { "Python" }, learned.Fixes.Select(f => f.Meant));
     }
 
     [Fact]
-    public void APlainEnglishWordIsOnlyAHint()
+    public void AFixTellsWhatItIs()
     {
         Assert.False(Fix("evaluate", "evaluator").Applies);
         Assert.True(Fix("Jaba", "Java").Applies);
-        var learned = new LearnedFixes(null);
-        learned.Learn("the evaluate run", "the evaluator run", LearnedFixes.ConfirmAt);
-        Assert.Equal("the evaluate run", learned.Apply("the evaluate run"));
+        Assert.False(Fix("Jaba", "Java", 1).Applies);
+        Assert.True(Fix("不许", "push").SoundsAlike);
+        Assert.False(Fix("电脑", "手机").SoundsAlike);
+        Assert.Equal(("铺", "push"), Fix("有铺", "有push").Core);
+        Assert.Equal(new[] { "Bambu", "OrcaSlicer", "Kuma", "Ender" }, Preferences.TermsIn("Bambu, OrcaSlicer，Kuma\r\n Ender "));
     }
 
     [Fact]
@@ -70,9 +60,11 @@ public class LearnedFixesTests
         var aside = Path.ChangeExtension(path, "before-cleanup.json");
         try
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(new[] { Fix("电脑", "手机"), Fix("不许", "push") }, Storage.Json));
+            var push = Fix("不许", "push");
+            File.WriteAllText(path, JsonSerializer.Serialize(new[] { Fix("电脑", "手机"), push }, Storage.Json));
             var learned = new LearnedFixes(path);
             Assert.Equal(new[] { "push" }, learned.Fixes.Select(f => f.Meant));
+            Assert.Equal(new[] { push.Id }, learned.Fixes.Select(f => f.Id));
             Assert.True(File.Exists(aside));
         }
         finally { File.Delete(path); File.Delete(aside); }
@@ -94,70 +86,12 @@ public class LearnedFixesTests
             Assert.Equal(3, fix.Count);
             Assert.Equal(new DateTime(2026, 11, 24, 8, 1, 2, DateTimeKind.Utc), fix.LastSeen);
             Assert.Equal("用push", learned.Apply("用不许"));
+            learned.Learn("用不许", "用push");
             var written = JsonSerializer.Serialize(learned.Fixes, Storage.Json);
             Assert.Contains("\"id\": \"0B5B6F66-3A3F-4C38-9E7E-2D8C1B7A9F10\"", written);
-            Assert.Contains("\"lastSeen\": \"2026-11-24T08:01:02Z\"", written);
+            Assert.Contains("\"count\": 4", written);
         }
         finally { File.Delete(path); }
-    }
-
-    [Fact]
-    public void EnglishFixesReplaceWholeWordsInAnyCase()
-    {
-        var fixes = new[] { Fix("deline", "Deline") };
-        Assert.Equal("Deline and Deline", LearnedFixes.Apply(fixes, "DELINE and deline"));
-        Assert.Equal("delineate", LearnedFixes.Apply(fixes, "delineate"));
-        Assert.Equal("去Deline吧", LearnedFixes.Apply(fixes, "去deline吧"));
-    }
-
-    [Fact] public void ChineseFixesReplaceEveryOccurrence() => Assert.Equal("键盘和pi，鼠标和pi", LearnedFixes.Apply([Fix("和派", "和pi")], "键盘和派，鼠标和派"));
-    [Fact] public void LongerFixesGoFirst() => Assert.Equal("Raspberry Pi和pi", LearnedFixes.Apply([Fix("派", "pi"), Fix("树莓派", "Raspberry Pi")], "树莓派和派"));
-    [Fact] public void ReplacementTextIsLiteral() => Assert.Equal("one $1", LearnedFixes.Apply([Fix("dollar", "$1")], "one dollar"));
-
-    [Fact]
-    public void HintsPutFixesForThisTextFirst()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("试试dation吧", "试试dictation吧", 5);
-        learned.Learn("记得不许上去", "记得push上去");
-        Assert.Equal(new Hints("dation → dictation", "不许 → push"), learned.HintsFor("可以不许吗"));
-        Assert.Equal(new Hints(Once: "不许 → push"), learned.HintsFor("可以不许吗", 1));
-        learned.Learn("记得不许上去", "记得push上去");
-        Assert.Equal(new Hints("不许 → push；dation → dictation"), learned.HintsFor("可以不许吗"));
-        Assert.Equal(new[] { "dictation", "push" }, learned.Terms);
-    }
-
-    [Fact]
-    public void KeepIsVocabularyAndTermsButNotWhatAFixChanges()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("记得不许上去", "记得push上去");
-        learned.Learn("拿push打支架", "拿pushes打支架");
-        Assert.Equal(new[] { "Bambu", "OrcaSlicer", "Kuma", "Ender", "pushes" }, learned.Keep("Bambu, OrcaSlicer，Kuma\n Ender "));
-        Assert.Equal(new[] { "pushes" }, learned.Keep(""));
-    }
-
-    [Fact]
-    public void ContainsTerm()
-    {
-        Assert.True(TextDiff.Contains("拿Ender打支架", "ender"));
-        Assert.False(TextDiff.Contains("rendering", "ender"));
-        Assert.True(TextDiff.Contains("接上dwin的屏", "dwin"));
-        Assert.True(TextDiff.Contains("把板清了", "板"));
-    }
-
-    [Fact]
-    public void TermsLeaveOutTheNeighbourKeptForContext()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("昨天没有铺过去", "昨天没有push过去");
-        learned.Learn("问派森吧", "问Python吧");
-        Assert.Equal(new[] { "有铺", "派森" }, learned.Fixes.Select(f => f.Heard));
-        Assert.Equal(new[] { "push", "Python" }, learned.Terms);
-        Assert.Equal(new[] { "push", "Python" }, learned.Keep(""));
-        Assert.Equal(("铺", "push"), learned.Fixes[0].Core);
-        Assert.Equal(("dation", "dictation"), Fix("dation", "dictation", 1).Core);
-        Assert.Equal(("The Luga Halla", "beluga Halluga"), Fix("The Luga Halla", "beluga Halluga", 1).Core);
     }
 
     [Fact]
@@ -172,6 +106,7 @@ public class LearnedFixesTests
             var reloaded = new LearnedFixes(path);
             Assert.Equal(new[] { "dation" }, reloaded.Fixes.Select(f => f.Heard));
             Assert.Equal(new[] { "dictation" }, reloaded.Fixes.Select(f => f.Meant));
+            Assert.Equal(learned.Fixes.Select(f => f.Id), reloaded.Fixes.Select(f => f.Id));
         }
         finally { File.Delete(path); }
     }
@@ -186,16 +121,6 @@ public class LearnedFixesTests
         Assert.Equal(new[] { "push" }, learned.Fixes.Select(f => f.Meant));
         learned.Clear();
         Assert.Empty(learned.Fixes);
-    }
-
-    [Fact]
-    public void LearnedHotwordsAreTheEnglishWordsCorrectedTo()
-    {
-        var learned = new LearnedFixes(null);
-        learned.Learn("有铺上去", "有push上去");
-        learned.Learn("问派森吧", "问Python吧");
-        learned.Learn("放在这件桌上", "放在这边桌上");
-        Assert.Equal(new HashSet<string> { "push", "Python" }, learned.Hotwords.ToHashSet());
     }
 }
 

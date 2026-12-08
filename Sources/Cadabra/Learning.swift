@@ -1,7 +1,9 @@
 import Foundation
 import Combine
 
-/// One correction the user made: what was typed, and what they changed it to.
+/// One correction the user made: what was typed, and what they changed it to. Which fixes apply by themselves,
+/// and what is learned from an edit, is decided in the shared core (core/src/learned.rs); the list and its file
+/// stay here.
 struct LearnedFix: Codable, Identifiable, Hashable {
     var id = UUID()
     var heard: String
@@ -15,19 +17,27 @@ struct LearnedFix: Codable, Identifiable, Hashable {
 
     /// Applied to new dictations without asking the language model: confirmed, and not a plain English
     /// word on the heard side ("evaluate" → "evaluator" would rewrite every "evaluate").
-    var applies: Bool { confirmed && !Phonetic.isEnglishWord(core.heard) }
+    var applies: Bool { Self.describe([self]).first?["applies"] as? Bool ?? false }
 
     /// A mishearing rather than the user rewriting what they said: the two sides sound alike.
-    var soundsAlike: Bool { Phonetic.similar(core.heard, core.meant) }
+    var soundsAlike: Bool { Self.describe([self]).first?["soundsAlike"] as? Bool ?? false }
 
     /// The two sides without the neighbours kept for context: 有铺 → 有push is 铺 → push.
     var core: (heard: String, meant: String) { Self.core(heard: heard, meant: meant) }
 
     static func core(heard: String, meant: String) -> (heard: String, meant: String) {
-        var heard = TextDiff.tokens(heard)[...], meant = TextDiff.tokens(meant)[...]
-        while heard.count > 1, meant.count > 1, heard.first == meant.first { heard.removeFirst(); meant.removeFirst() }
-        while heard.count > 1, meant.count > 1, heard.last == meant.last { heard.removeLast(); meant.removeLast() }
-        return (heard.joined().trimmingCharacters(in: .whitespaces), meant.joined().trimmingCharacters(in: .whitespaces))
+        let pair = Core.text(["op": "fixCore", "heard": heard, "meant": meant]) as? [String] ?? []
+        return pair.count == 2 ? (pair[0], pair[1]) : (heard, meant)
+    }
+
+    /// As the core takes it.
+    var json: [String: Any] {
+        ["id": id.uuidString, "heard": heard, "meant": meant, "count": count, "lastSeen": lastSeen.timeIntervalSince1970]
+    }
+
+    /// The core's view of each fix: core, confirmed, applies, soundsAlike.
+    static func describe(_ fixes: [LearnedFix]) -> [[String: Any]] {
+        Core.text(["op": "describeFixes", "fixes": fixes.map(\.json)]) as? [[String: Any]] ?? []
     }
 }
 
@@ -45,17 +55,25 @@ struct Hints: Equatable {
 final class LearnedFixes: ObservableObject {
     static let shared = LearnedFixes()
     static let confirmAt = 2
-    static let limit = 1000
 
-    @Published private(set) var fixes: [LearnedFix] = []
+    @Published private(set) var fixes: [LearnedFix] = [] {
+        didSet { applying = Self.applying(fixes) }
+    }
+    /// The fixes that apply by themselves.
+    private(set) var applying = Set<UUID>()
     private let url: URL?
+
+    private static func applying(_ fixes: [LearnedFix]) -> Set<UUID> {
+        Set(zip(fixes, LearnedFix.describe(fixes)).filter { $0.1["applies"] as? Bool == true }.map(\.0.id))
+    }
 
     init(url: URL? = LearnedFixes.defaultURL()) {
         self.url = url
         guard let url else { return }
         fixes = Storage.load([LearnedFix].self, from: url) ?? []
+        defer { applying = Self.applying(fixes) }   // observers don't run in init
         // Learned before the sound-alike check: rewrites taken for mishearings. The file as it was is kept.
-        let kept = fixes.filter(\.soundsAlike)
+        let kept = Self.fromCore(Core.text(["op": "soundingAlike", "fixes": fixes.map(\.json)]), keeping: fixes) ?? fixes
         if kept.count < fixes.count {
             let aside = url.deletingPathExtension().appendingPathExtension("before-cleanup.json")
             if !FileManager.default.fileExists(atPath: aside.path) { try? FileManager.default.copyItem(at: url, to: aside) }
@@ -71,88 +89,61 @@ final class LearnedFixes: ObservableObject {
             .appendingPathComponent("Cadabra/learned.json")
     }
 
+    /// A list back from the core, with each fix's id and date as they were (new ones get new ids).
+    private static func fromCore(_ result: Any?, keeping old: [LearnedFix]) -> [LearnedFix]? {
+        guard let list = result as? [[String: Any]] else { return nil }
+        let byId = Dictionary(old.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { a, _ in a })
+        return list.compactMap { item in
+            guard let heard = item["heard"] as? String, let meant = item["meant"] as? String,
+                  let count = item["count"] as? Int, let seen = item["lastSeen"] as? Double else { return nil }
+            var fix = (item["id"] as? String).flatMap { byId[$0] }
+                ?? LearnedFix(heard: heard, meant: meant, count: count, lastSeen: Date(timeIntervalSince1970: seen))
+            fix.count = count
+            if fix.lastSeen.timeIntervalSince1970 != seen { fix.lastSeen = Date(timeIntervalSince1970: seen) }
+            return fix
+        }
+    }
+
     /// Learns from the user turning `typed` into `edited`. Returns the fixes it recorded.
     @discardableResult
     func learn(typed: String, edited: String, weight: Int = 1) -> [(heard: String, meant: String)] {
-        // Only what sounds like what was typed: changing the wording is not a mishearing to learn.
-        let pairs = TextDiff.fixes(from: typed, to: edited).filter { pair in
-            let core = LearnedFix.core(heard: pair.heard, meant: pair.meant)
-            return Phonetic.similar(core.heard, core.meant)
+        guard let result = Core.text(["op": "learn", "fixes": fixes.map(\.json), "typed": typed, "edited": edited,
+                                      "weight": weight, "now": Date().timeIntervalSince1970]) as? [String: Any],
+              let list = Self.fromCore(result["fixes"], keeping: fixes) else { return [] }
+        let pairs = (result["pairs"] as? [[String]] ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
+        if !pairs.isEmpty {
+            fixes = list
+            save()
         }
-        for (heard, meant) in pairs {
-            if let i = fixes.firstIndex(where: { $0.heard == heard && $0.meant == meant }) {
-                fixes[i].count += weight
-                fixes[i].lastSeen = Date()
-            } else {
-                fixes.append(LearnedFix(heard: heard, meant: meant, count: weight, lastSeen: Date()))
-            }
-            // The user changed their mind: an older fix of the same words the other way round goes.
-            fixes.removeAll { $0.heard == meant && $0.meant == heard }
-        }
-        if fixes.count > Self.limit {
-            fixes.sort { $0.lastSeen > $1.lastSeen }
-            fixes.removeLast(fixes.count - Self.limit)
-        }
-        if !pairs.isEmpty { save() }
         return pairs
     }
 
-    /// Applies the confirmed fixes, longest first.
+    /// Applies the fixes that apply by themselves, longest first.
     func apply(_ text: String) -> String {
-        Self.apply(fixes.filter(\.applies), to: text)
-    }
-
-    static func apply(_ fixes: [LearnedFix], to text: String) -> String {
-        var text = text
-        for fix in fixes.sorted(by: { $0.heard.count > $1.heard.count }) {
-            if fix.heard.allSatisfy({ $0.isASCII }) {
-                // English: whole words only, any case ("Deline" as well as "deline").
-                let pattern = "(?<![A-Za-z0-9])" + NSRegularExpression.escapedPattern(for: fix.heard) + "(?![A-Za-z0-9])"
-                guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { continue }
-                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
-                                                      withTemplate: NSRegularExpression.escapedTemplate(for: fix.meant))
-            } else {
-                text = text.replacingOccurrences(of: fix.heard, with: fix.meant)
-            }
-        }
-        return text
+        Core.text(["op": "applyFixes", "fixes": fixes.map(\.json), "text": text]) as? String ?? text
     }
 
     /// For the corrector's prompt: fixes that may matter for this text, most relevant first, the
     /// confirmed ones apart from those made once.
     func hints(for text: String, limit: Int = 20) -> Hints {
-        let relevant = fixes.sorted { a, b in
-            let (ina, inb) = (text.localizedCaseInsensitiveContains(a.heard), text.localizedCaseInsensitiveContains(b.heard))
-            return ina != inb ? ina : (a.count, a.lastSeen) > (b.count, b.lastSeen)
-        }.prefix(limit)
-        func list(_ fixes: [LearnedFix]) -> String { fixes.map { "\($0.heard) → \($0.meant)" }.joined(separator: "；") }
-        return Hints(sure: list(relevant.filter(\.confirmed)), once: list(relevant.filter { !$0.confirmed }))
+        let result = Core.text(["op": "hints", "fixes": fixes.map(\.json), "text": text, "limit": limit]) as? [String: String]
+        return Hints(sure: result?["sure"] ?? "", once: result?["once"] ?? "")
     }
 
-    /// English words the user corrected to (push, commit), for the speech decoder to favour. Learned
-    /// Chinese words stay out: they are mostly everyday ones (这边), and favouring them changes others.
+    /// English words the user corrected to (push, commit), for the speech decoder to favour.
     var hotwords: [String] {
-        var seen = Set<String>()
-        return fixes.flatMap { fix in
-            let meant = fix.core.meant
-            return meant.ranges(of: #/[A-Za-z][A-Za-z0-9-]+/#).map { String(meant[$0]) }
-        }
-            .filter { seen.insert($0.lowercased()).inserted }
+        Core.text(["op": "learnedHotwords", "fixes": fixes.map(\.json)]) as? [String] ?? []
     }
 
     /// Words the user has corrected to, for the corrector's vocabulary.
     var terms: [String] {
-        var seen = Set<String>()
-        return fixes.sorted { $0.count > $1.count }.map(\.core.meant).filter { seen.insert($0).inserted }
+        Core.text(["op": "learnedTerms", "fixes": fixes.map(\.json)]) as? [String] ?? []
     }
 
     /// Words the corrector must leave where they are: the user's vocabulary and what they corrected to,
     /// except what a fix of theirs says to change.
     func keep(vocabulary: String) -> [String] {
-        let words = Preferences.terms(in: vocabulary)
-        let changed = Set(fixes.map { $0.core.heard.lowercased() })
-        var seen = Set<String>()
-        return (words + terms).filter { !changed.contains($0.lowercased()) && seen.insert($0.lowercased()).inserted }
+        Core.text(["op": "keep", "fixes": fixes.map(\.json), "vocabulary": vocabulary]) as? [String] ?? []
     }
 
     func delete(_ fix: LearnedFix) {

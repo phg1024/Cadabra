@@ -145,9 +145,7 @@ public sealed class Preferences
     /// <summary>The rewrite key in effect: none when it is the dictation key too.</summary>
     [JsonIgnore] public Hotkey? RewriteKey => EditHotkey == Hotkey ? null : EditHotkey;
 
-    public static List<string> TermsIn(string vocabulary) =>
-        vocabulary.Split([',', '，', '、', ';', '；', '\n'], StringSplitOptions.None)
-            .Select(Text.TrimBlanks).Select(s => s.Trim('\r')).Where(s => s.Length > 0).ToList();
+    public static List<string> TermsIn(string vocabulary) => LearnedFixes.VocabularyTerms(vocabulary);
 
     public static string DefaultPath => Path.Combine(Paths.Data, "settings.json");
 

@@ -202,8 +202,7 @@ final class Preferences: ObservableObject {
     }
 
     static func terms(in vocabulary: String) -> [String] {
-        vocabulary.split(whereSeparator: { ",，、;；\n".contains($0) })
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        Core.text(["op": "vocabularyTerms", "vocabulary": vocabulary]) as? [String] ?? []
     }
     @Published var correction: Bool { didSet { defaults.set(correction, forKey: "correction") } }
     /// Dictations come out in English: the correction model translates them (`Corrector.translate`).

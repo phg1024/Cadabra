@@ -5,5 +5,6 @@ pub mod dictation;
 pub mod text;
 pub mod ffi;
 pub mod keys;
+pub mod learned;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

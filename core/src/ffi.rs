@@ -176,9 +176,12 @@ pub unsafe extern "C" fn cadabra_text(request: *const c_char) -> *mut c_char {
 
 /// Answers one text request; the Rust tests call it too, so the case file goes through the same door.
 pub fn text_op(request: &Value) -> Result<Value, String> {
-    use crate::text;
+    use crate::{learned, text};
     let s = |key: &str| request.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing \"{key}\""));
     let op = s("op")?;
+    let fixes = || -> Result<Vec<learned::Fix>, String> {
+        serde_json::from_value(request.get("fixes").cloned().unwrap_or_else(|| json!([]))).map_err(|e| format!("\"fixes\": {e}"))
+    };
     Ok(match op {
         "phoneticKey" => json!(text::phonetic_key(s("text")?)),
         "soundsAlike" => json!(text::sounds_alike(s("a")?, s("b")?)),
@@ -211,6 +214,28 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
             json!(text::context_words(s("before")?, s("after")?, limit))
         }
         "hotwordUsable" => json!(text::hotword_usable(s("word")?)),
+        // Learned fixes: the app passes its list ("fixes": [{"id", "heard", "meant", "count", "lastSeen"}]).
+        "learn" => {
+            let weight = request.get("weight").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let now = request.get("now").and_then(Value::as_f64).ok_or("missing \"now\"")?;
+            let (fixes, pairs) = learned::learn(&fixes()?, s("typed")?, s("edited")?, weight, now);
+            json!({ "fixes": fixes, "pairs": pairs })
+        }
+        "soundingAlike" => json!(learned::sounding_alike(&fixes()?)),
+        "applyFixes" => json!(learned::apply(&fixes()?, s("text")?)),
+        "hints" => {
+            let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            let (sure, once) = learned::hints(&fixes()?, s("text")?, limit);
+            json!({ "sure": sure, "once": once })
+        }
+        "learnedHotwords" => json!(learned::hotwords(&fixes()?)),
+        "learnedTerms" => json!(learned::terms(&fixes()?)),
+        "keep" => json!(learned::keep(&fixes()?, s("vocabulary")?)),
+        "vocabularyTerms" => json!(learned::vocabulary_terms(s("vocabulary")?)),
+        "fixCore" => json!(learned::core(s("heard")?, s("meant")?)),
+        "describeFixes" => json!(fixes()?.iter().map(|f| json!({
+            "core": f.core(), "confirmed": f.confirmed(), "applies": f.applies(), "soundsAlike": f.sounds_alike()
+        })).collect::<Vec<_>>()),
         _ => return Err(format!("unknown op \"{op}\"")),
     })
 }

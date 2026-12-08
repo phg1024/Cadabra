@@ -68,7 +68,9 @@ second at most.
       sounds (pinyin table and word list now in `core/resources/`, so the Mac no longer uses the system's
       transform and spell checker), what an edit changed, the repeated-ending fix, joining pieces, the text
       around the cursor. The apps keep their old function names as thin calls into the core.
-   2. Learned fixes: when one is learned, applied, hinted to the model.
+   2. Learned fixes (`core/src/learned.rs`, the same `cadabra_text` call): when one is learned, which apply by
+      themselves and how, what the model and the speech decoder are told, the vocabulary list. The apps keep the
+      list and its file (ids, dates) and pass it in with each call; the core hands back the list afterwards.
    3. The corrector's prompts and output checks (the model itself stays in llama.cpp).
    4. The hotword decoder: it works on the recognizer's whole score table, so it needs a call that passes
       numbers, not JSON.

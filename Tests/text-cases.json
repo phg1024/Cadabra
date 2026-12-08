@@ -1475,5 +1475,692 @@
   "op": "hotwordUsable",
   "word": "推",
   "expect": false
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "试试Jaba吧",
+  "edited": "试试Java吧",
+  "now": 1.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": null,
+     "heard": "Jaba",
+     "meant": "Java",
+     "count": 1,
+     "lastSeen": 1.5
+    }
+   ],
+   "pairs": [
+    [
+     "Jaba",
+     "Java"
+    ]
+   ]
+  },
+  "note": "a new fix starts at one"
+ },
+ {
+  "op": "learn",
+  "fixes": [
+   {
+    "id": "A",
+    "heard": "Jaba",
+    "meant": "Java",
+    "count": 1,
+    "lastSeen": 1.5
+   }
+  ],
+  "typed": "Jaba好用",
+  "edited": "Java好用",
+  "now": 2.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": "A",
+     "heard": "Jaba",
+     "meant": "Java",
+     "count": 2,
+     "lastSeen": 2.5
+    }
+   ],
+   "pairs": [
+    [
+     "Jaba",
+     "Java"
+    ]
+   ]
+  },
+  "note": "the same fix again confirms it"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "Jaba",
+    "meant": "Java",
+    "count": 1,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "再说一次Jaba",
+  "expect": "再说一次Jaba",
+  "note": "not confirmed yet"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "Jaba",
+    "meant": "Java",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "再说一次Jaba",
+  "expect": "再说一次Java",
+  "note": "confirmed"
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "用不许",
+  "edited": "用push",
+  "weight": 2,
+  "now": 1.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": null,
+     "heard": "不许",
+     "meant": "push",
+     "count": 2,
+     "lastSeen": 1.5
+    }
+   ],
+   "pairs": [
+    [
+     "不许",
+     "push"
+    ]
+   ]
+  },
+  "note": "a fix made in History counts twice"
+ },
+ {
+  "op": "learn",
+  "fixes": [
+   {
+    "id": "A",
+    "heard": "杰森",
+    "meant": "JSON",
+    "count": 1,
+    "lastSeen": 1.5
+   }
+  ],
+  "typed": "问JSON一下",
+  "edited": "问杰森一下",
+  "now": 2.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": null,
+     "heard": "JSON",
+     "meant": "杰森",
+     "count": 1,
+     "lastSeen": 2.5
+    }
+   ],
+   "pairs": [
+    [
+     "JSON",
+     "杰森"
+    ]
+   ]
+  },
+  "note": "changing your mind drops the opposite fix"
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "我们用电脑来做",
+  "edited": "我们用手机来做",
+  "now": 1.5,
+  "expect": {
+   "fixes": [],
+   "pairs": []
+  },
+  "note": "rewording is not learned"
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "OK",
+  "edited": "Sure",
+  "now": 1.5,
+  "expect": {
+   "fixes": [],
+   "pairs": []
+  },
+  "note": "rewording is not learned"
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "the engine is slow",
+  "edited": "the model is slow",
+  "now": 1.5,
+  "expect": {
+   "fixes": [],
+   "pairs": []
+  },
+  "note": "rewording is not learned"
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "问派森吧",
+  "edited": "问Python吧",
+  "now": 1.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": null,
+     "heard": "派森",
+     "meant": "Python",
+     "count": 1,
+     "lastSeen": 1.5
+    }
+   ],
+   "pairs": [
+    [
+     "派森",
+     "Python"
+    ]
+   ]
+  },
+  "note": "a mishearing is"
+ },
+ {
+  "op": "describeFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "evaluate",
+    "meant": "evaluator",
+    "count": 2,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "Jaba",
+    "meant": "Java",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "expect": [
+   {
+    "core": [
+     "evaluate",
+     "evaluator"
+    ],
+    "confirmed": true,
+    "applies": false,
+    "soundsAlike": true
+   },
+   {
+    "core": [
+     "Jaba",
+     "Java"
+    ],
+    "confirmed": true,
+    "applies": true,
+    "soundsAlike": true
+   }
+  ],
+  "note": "a plain English word on the heard side is only a hint"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "evaluate",
+    "meant": "evaluator",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "the evaluate run",
+  "expect": "the evaluate run"
+ },
+ {
+  "op": "soundingAlike",
+  "fixes": [
+   {
+    "id": "A",
+    "heard": "电脑",
+    "meant": "手机",
+    "count": 2,
+    "lastSeen": 1.5
+   },
+   {
+    "id": "B",
+    "heard": "不许",
+    "meant": "push",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "expect": [
+   {
+    "id": "B",
+    "heard": "不许",
+    "meant": "push",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "note": "learned before the sound-alike check: rewrites go"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "deline",
+    "meant": "Deline",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "DELINE and deline",
+  "expect": "Deline and Deline",
+  "note": "English: whole words in any case; Chinese around it is a boundary"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "deline",
+    "meant": "Deline",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "delineate",
+  "expect": "delineate",
+  "note": "English: whole words in any case; Chinese around it is a boundary"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "deline",
+    "meant": "Deline",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "去deline吧",
+  "expect": "去Deline吧",
+  "note": "English: whole words in any case; Chinese around it is a boundary"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "和派",
+    "meant": "和pi",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "键盘和派，鼠标和派",
+  "expect": "键盘和pi，鼠标和pi",
+  "note": "Chinese: every occurrence"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "派",
+    "meant": "pi",
+    "count": 2,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "树莓派",
+    "meant": "Raspberry Pi",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "树莓派和派",
+  "expect": "Raspberry Pi和pi",
+  "note": "longer fixes go first"
+ },
+ {
+  "op": "applyFixes",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "dollr",
+    "meant": "$1",
+    "count": 2,
+    "lastSeen": 1.5
+   }
+  ],
+  "text": "one dollr",
+  "expect": "one $1",
+  "note": "the replacement is literal"
+ },
+ {
+  "op": "hints",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "dation",
+    "meant": "dictation",
+    "count": 5,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "text": "可以不许吗",
+  "expect": {
+   "sure": "dation → dictation",
+   "once": "不许 → push"
+  }
+ },
+ {
+  "op": "hints",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "dation",
+    "meant": "dictation",
+    "count": 5,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "text": "可以不许吗",
+  "limit": 1,
+  "expect": {
+   "sure": "",
+   "once": "不许 → push"
+  },
+  "note": "fixes for this text first"
+ },
+ {
+  "op": "hints",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "dation",
+    "meant": "dictation",
+    "count": 5,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 2,
+    "lastSeen": 3.5
+   }
+  ],
+  "text": "可以不许吗",
+  "expect": {
+   "sure": "不许 → push；dation → dictation",
+   "once": ""
+  }
+ },
+ {
+  "op": "learnedTerms",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "dation",
+    "meant": "dictation",
+    "count": 5,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 2,
+    "lastSeen": 3.5
+   }
+  ],
+  "expect": [
+   "dictation",
+   "push"
+  ],
+  "note": "most made first"
+ },
+ {
+  "op": "keep",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 1,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "push",
+    "meant": "pushes",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "vocabulary": "Bambu, OrcaSlicer，Kuma\n Ender ",
+  "expect": [
+   "Bambu",
+   "OrcaSlicer",
+   "Kuma",
+   "Ender",
+   "pushes"
+  ],
+  "note": "vocabulary and terms, but not what a fix changes"
+ },
+ {
+  "op": "keep",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "不许",
+    "meant": "push",
+    "count": 1,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "push",
+    "meant": "pushes",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "vocabulary": "",
+  "expect": [
+   "pushes"
+  ]
+ },
+ {
+  "op": "learn",
+  "fixes": [],
+  "typed": "昨天没有铺过去",
+  "edited": "昨天没有push过去",
+  "now": 1.5,
+  "expect": {
+   "fixes": [
+    {
+     "id": null,
+     "heard": "有铺",
+     "meant": "有push",
+     "count": 1,
+     "lastSeen": 1.5
+    }
+   ],
+   "pairs": [
+    [
+     "有铺",
+     "有push"
+    ]
+   ]
+  },
+  "note": "a single character keeps a neighbour"
+ },
+ {
+  "op": "learnedTerms",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "有铺",
+    "meant": "有push",
+    "count": 1,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "派森",
+    "meant": "Python",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "expect": [
+   "push",
+   "Python"
+  ],
+  "note": "terms leave out the neighbour kept for context"
+ },
+ {
+  "op": "keep",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "有铺",
+    "meant": "有push",
+    "count": 1,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "派森",
+    "meant": "Python",
+    "count": 1,
+    "lastSeen": 2.5
+   }
+  ],
+  "vocabulary": "",
+  "expect": [
+   "push",
+   "Python"
+  ]
+ },
+ {
+  "op": "fixCore",
+  "heard": "有铺",
+  "meant": "有push",
+  "expect": [
+   "铺",
+   "push"
+  ]
+ },
+ {
+  "op": "fixCore",
+  "heard": "dation",
+  "meant": "dictation",
+  "expect": [
+   "dation",
+   "dictation"
+  ]
+ },
+ {
+  "op": "fixCore",
+  "heard": "The Luga Halla",
+  "meant": "beluga Halluga",
+  "expect": [
+   "The Luga Halla",
+   "beluga Halluga"
+  ]
+ },
+ {
+  "op": "learnedHotwords",
+  "fixes": [
+   {
+    "id": null,
+    "heard": "有铺",
+    "meant": "有push",
+    "count": 1,
+    "lastSeen": 1.5
+   },
+   {
+    "id": null,
+    "heard": "派森",
+    "meant": "Python",
+    "count": 1,
+    "lastSeen": 2.5
+   },
+   {
+    "id": null,
+    "heard": "这辺",
+    "meant": "这边",
+    "count": 3,
+    "lastSeen": 3.5
+   }
+  ],
+  "expect": [
+   "push",
+   "Python"
+  ],
+  "note": "English words corrected to"
+ },
+ {
+  "op": "vocabularyTerms",
+  "vocabulary": "Bambu, OrcaSlicer，Kuma\n Ender ;",
+  "expect": [
+   "Bambu",
+   "OrcaSlicer",
+   "Kuma",
+   "Ender"
+  ]
+ },
+ {
+  "op": "vocabularyTerms",
+  "note": "Windows line ends",
+  "vocabulary": "Bambu\r\nKuma\r\n",
+  "expect": [
+   "Bambu",
+   "Kuma"
+  ]
  }
 ]
