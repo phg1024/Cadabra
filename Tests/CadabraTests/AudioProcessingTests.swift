@@ -66,7 +66,7 @@ struct PieceTests {
     }
 
     @Test func joinsPiecesLikeText() {
-        #expect(ASREngine.join("开饭时间。", "下午五点") == "开饭时间。下午五点")
+        #expect(ASREngine.join("开饭时间。", "下午五点") == "开饭时间，下午五点")
         #expect(ASREngine.join("for the boy.", "And then") == "for the boy. And then")
         #expect(ASREngine.join("pieces of", "gold") == "pieces of gold")
         #expect(ASREngine.join("of good", "开饭") == "of good开饭")

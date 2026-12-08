@@ -487,9 +487,14 @@ fn repaired(word: &str) -> Option<String> {
 }
 
 /// Two pieces' text: a space between them only where English goes on (a Latin letter or digit after a
-/// Latin letter, digit or ASCII punctuation); Chinese and the like join directly.
+/// Latin letter, digit or ASCII punctuation); Chinese and the like join directly. SenseVoice ends every piece
+/// with 。 because the audio ends there, not because the sentence does (a cut most often falls mid-sentence), so
+/// that one becomes a comma, which the correction model may still take out.
 pub fn join(a: &str, b: &str) -> String {
     let (Some(last), Some(first)) = (a.chars().last(), b.chars().next()) else { return format!("{a}{b}") };
+    if last == '。' && !is_punctuation(&first.to_string()) {
+        return format!("{}，{b}", &a[..a.len() - '。'.len_utf8()]);
+    }
     let latin = |c: char| c.is_ascii_alphanumeric();
     if latin(first) && (latin(last) || ".,!?;:".contains(last)) { format!("{a} {b}") } else { format!("{a}{b}") }
 }
