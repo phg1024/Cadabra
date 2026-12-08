@@ -374,15 +374,19 @@ final class AppModel: ObservableObject {
     private func finish() {
         let target = TextInjector.Target.current()
         var context = prefs.useContext && (prefs.hotwords || prefs.correction) ? FocusContext.read() : nil
+        // Whether this dictation's draft is in the field, taken now: by the time it is delivered the next
+        // recording may have started and set `typingLive` for itself. (Read late, a draft already in the
+        // field was taken for none and the whole text pasted after it: the sentence came out twice.)
+        let live = typingLive
         // What live typing put in the field is this dictation, not the text around it: given it as context,
         // the corrector copied the draft's mishearings back ("muse" back to the draft's "mususe").
-        if typingLive, !typer.typed.isEmpty { context = context?.without(typer.typed) }
+        if live, !typer.typed.isEmpty { context = context?.without(typer.typed) }
         let mode = self.mode
         let samples = finishRecording()
         let duration = Double(samples.count) / Double(ASREngine.sampleRate)
         let rms = samples.isEmpty ? 0 : sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count))
         guard duration >= 0.3, rms >= 0.001 else {
-            if typingLive { typer.clear() }
+            if live { typer.clear() }
             if mode == .agent { PluginHost.shared.cancel() }
             if prefs.sounds { Sounds.error() }
             hud.flash(.message(duration < 0.3 ? t("录音太短", "Too short") : t("没有听到声音", "Didn’t hear anything"), symbol: "waveform.slash"))
@@ -438,7 +442,7 @@ final class AppModel: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 let (text, id) = await deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
-                                         live: typingLive, learn: translated == nil)
+                                         live: live, learn: translated == nil)
                 if untranslated, !isRecording {
                     hud.flash(.message(t("没能翻译成英文，输入的是原话", "Couldn’t translate it; typed as said"), symbol: "exclamationmark.triangle"))
                 }
@@ -452,7 +456,7 @@ final class AppModel: ObservableObject {
                                           language: prefs.language)
                 }
             } catch {
-                if typingLive { typer.clear() }
+                if live { typer.clear() }
                 if !isRecording { hud.flash(.message(error.localizedDescription, symbol: "exclamationmark.triangle")) }
             }
         }
@@ -467,7 +471,8 @@ final class AppModel: ObservableObject {
         guard !silently, !jobs.isEmpty else { return false }
         jobs.values.forEach { $0.cancel() }
         jobs.removeAll()
-        if typingLive { typer.clear() }
+        // A draft still in the field belongs to one of these (a recording with jobs pending types nothing live).
+        typer.clear()
         hud.flash(.message(t("已取消", "Cancelled"), symbol: "xmark.circle"))
         return true
     }
