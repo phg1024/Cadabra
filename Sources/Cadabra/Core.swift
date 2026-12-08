@@ -22,4 +22,9 @@ enum Core {
         }
         return object
     }
+
+    /// One piece of text logic (`cadabra_text`, ops in core/src/ffi.rs): `["op": "fixes", ...]` → its result.
+    static func text(_ request: [String: Any]) -> Any? {
+        call(request) { cadabra_text($0) }?["result"]
+    }
 }

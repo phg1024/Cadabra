@@ -12,8 +12,11 @@ name = "cadabra_core"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+unicode-general-category = { version = "1.1.0", default-features = false }
+unicode-normalization = { version = "0.1.26", default-features = false }
 unicode-segmentation = "1.13.3"
 
 [profile.release]

@@ -9,10 +9,6 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Resources\pinyin.txt" LogicalName="pinyin.txt" />
-    <EmbeddedResource Include="Resources\words.txt.gz" LogicalName="words.txt.gz" />
-  </ItemGroup>
-  <ItemGroup>
     <InternalsVisibleTo Include="Cadabra.Core.Tests" />
   </ItemGroup>
   <!-- The shared core (Rust, core/ at the top of the repository): cargo builds cadabra_core.dll before this project,

@@ -2,6 +2,7 @@
 //! It never touches the system: the apps send events in and do what comes back. See docs/rust-core.md.
 
 pub mod dictation;
+pub mod text;
 pub mod ffi;
 pub mod keys;
 

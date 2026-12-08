@@ -63,8 +63,15 @@ second at most.
      what was typed right before the caret; give up after 2 s without seeing it; at the end wait up to 0.6 s for
      the last edit, then copy instead; a cancelled draft comes out only once the field shows it.
    The Mac pastes the inserts (past an input method); Windows types them as Unicode characters.
-3. Pure text logic, each with the existing tests on both sides: `TextDiff`, `LearnedFixes`, `Phonetic`,
-   `FocusContext`, `RepeatedEnding`, the corrector's prompts and output checks, the hotword decoder.
+3. Pure text logic, in batches, each with the existing tests of both sides merged into one case file:
+   1. Text tools (`core/src/text.rs`, `cadabra_text` with an `op`, cases in `Tests/text-cases.json`): how text
+      sounds (pinyin table and word list now in `core/resources/`, so the Mac no longer uses the system's
+      transform and spell checker), what an edit changed, the repeated-ending fix, joining pieces, the text
+      around the cursor. The apps keep their old function names as thin calls into the core.
+   2. Learned fixes: when one is learned, applied, hinted to the model.
+   3. The corrector's prompts and output checks (the model itself stays in llama.cpp).
+   4. The hotword decoder: it works on the recognizer's whole score table, so it needs a call that passes
+      numbers, not JSON.
 
 Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
 removed.

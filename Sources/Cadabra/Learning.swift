@@ -171,134 +171,33 @@ final class LearnedFixes: ObservableObject {
     }
 }
 
-/// Finds the word substitutions between what was typed and what the user turned it into.
+/// The changes between what was typed and what the user turned it into. In the shared core (core/src/text.rs).
 enum TextDiff {
-    /// Substitutions only: added or deleted words are the user writing more, not fixing a mishearing.
-    /// Nothing at all when the edit looks like a rewrite rather than a fix.
+    /// The word substitutions (heard, meant): nothing when the edit looks like a rewrite rather than a fix.
     static func fixes(from typed: String, to edited: String) -> [(heard: String, meant: String)] {
-        let a = tokens(typed), b = tokens(edited)
-        guard typed != edited, !a.isEmpty, a.count * b.count <= 400_000 else { return [] }
-        let raw = diff(a, b)
-        let changed = raw.reduce(0) { $0 + max($1.removed.count, $1.added.count) }
-        // Changes separated by just a space are one change ("The Luga Halla" → "beluga Halluga").
-        var hunks: [Hunk] = []
-        for hunk in raw {
-            if let last = hunks.last, a[(last.start + last.removed.count)..<hunk.start].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
-                let gap = Array(a[(last.start + last.removed.count)..<hunk.start])
-                hunks[hunks.count - 1].removed += gap + hunk.removed
-                hunks[hunks.count - 1].added += gap + hunk.added
-            } else {
-                hunks.append(hunk)
-            }
-        }
-        // Short phrases get some slack: fixing two words of "The Luga Halla." is still a fix.
-        guard changed * 2 <= a.count || changed <= 4, hunks.count <= 6 else { return [] }
-
-        var result: [(String, String)] = []
-        for hunk in hunks where !hunk.removed.isEmpty && !hunk.added.isEmpty {
-            // Punctuation and spacing are style ("好吧。" → "好吧！"), not a mishearing.
-            guard (hunk.removed + hunk.added).joined().contains(where: { $0.isLetter || $0.isNumber }) else { continue }
-            var removed = hunk.removed, added = hunk.added
-            var start = hunk.start, end = hunk.start + removed.count
-            // A single Chinese character means little on its own (道 → 岛); keep a neighbour for context (大道 → 大岛).
-            while removed.joined().count < 2 && !isWord(removed.joined()) {
-                if start > 0, !isSpace(a[start - 1]) {
-                    start -= 1
-                    removed.insert(a[start], at: 0)
-                    added.insert(a[start], at: 0)
-                } else if end < a.count, !isSpace(a[end]) {
-                    removed.append(a[end])
-                    added.append(a[end])
-                    end += 1
-                } else {
-                    break
-                }
-            }
-            let heard = removed.joined().trimmingCharacters(in: .whitespaces)
-            let meant = added.joined().trimmingCharacters(in: .whitespaces)
-            guard heard != meant, heard.count >= 2, heard.count <= 24, meant.count <= 40,
-                  heard.contains(where: { $0.isLetter }) || meant.contains(where: { $0.isLetter }),
-                  heard.lowercased() != meant.lowercased() || heard.count > 3 else { continue }
-            result.append((heard, meant))
-        }
-        return result
+        (Core.text(["op": "fixes", "typed": typed, "edited": edited]) as? [[String]] ?? [])
+            .compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
     }
 
     /// `edited` with its changes vetted: `vet` gets each change as (original, edited) text and returns
     /// what to put there.
     static func merge(_ original: String, _ edited: String, vet: (String, String) -> String) -> String {
-        let a = tokens(original), b = tokens(edited)
-        guard a.count * b.count <= 400_000 else { return edited }
-        var out = ""
-        var i = 0
-        for hunk in diff(a, b) {
-            out += a[i..<hunk.start].joined()
-            let removed = hunk.removed.joined(), added = hunk.added.joined()
-            out += vet(removed, added)
-            i = hunk.start + hunk.removed.count
-        }
-        return out + a[i...].joined()
+        guard let pieces = Core.text(["op": "pieces", "original": original, "edited": edited]) as? [[String: String]] else { return edited }
+        return pieces.map { $0["same"] ?? vet($0["removed"] ?? "", $0["added"] ?? "") }.joined()
     }
 
     /// `typed` with just the user's substitutions, where they made them: the training label for the audio.
-    /// What they added was them writing more, and what they deleted they did say.
     static func substitutions(from typed: String, to edited: String) -> String {
-        merge(typed, edited) { removed, added in removed.isEmpty || added.isEmpty ? removed : added }
+        Core.text(["op": "substitutions", "typed": typed, "edited": edited]) as? String ?? typed
     }
 
     /// Whether `text` has `term` in it: as a whole word, in any case, when the term is English.
     static func contains(_ text: String, term: String) -> Bool {
-        guard term.allSatisfy(\.isASCII) else { return text.contains(term) }
-        let pattern = "(?<![A-Za-z0-9])" + NSRegularExpression.escapedPattern(for: term) + "(?![A-Za-z0-9])"
-        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        Core.text(["op": "containsTerm", "text": text, "term": term]) as? Bool ?? false
     }
 
     /// English words and numbers as one token each; every other character on its own.
     static func tokens(_ text: String) -> [String] {
-        var tokens: [String] = []
-        var word = ""
-        for ch in text {
-            if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "'" || ch == "’") {
-                word.append(ch)
-            } else {
-                if !word.isEmpty { tokens.append(word); word = "" }
-                tokens.append(String(ch))
-            }
-        }
-        if !word.isEmpty { tokens.append(word) }
-        return tokens
+        Core.text(["op": "tokens", "text": text]) as? [String] ?? []
     }
-
-    struct Hunk { var start: Int; var removed: [String]; var added: [String] }
-
-    /// Longest-common-subsequence diff of two token lists.
-    static func diff(_ a: [String], _ b: [String]) -> [Hunk] {
-        let n = a.count, m = b.count
-        var lcs = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
-        for i in stride(from: n - 1, through: 0, by: -1) {
-            for j in stride(from: m - 1, through: 0, by: -1) {
-                lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
-            }
-        }
-        var hunks: [Hunk] = []
-        var current: Hunk?
-        var i = 0, j = 0
-        while i < n || j < m {
-            if i < n, j < m, a[i] == b[j] {
-                if let h = current { hunks.append(h); current = nil }
-                i += 1; j += 1
-            } else if j < m, i == n || lcs[i][j + 1] >= lcs[i + 1][j] {
-                if current == nil { current = Hunk(start: i, removed: [], added: []) }
-                current!.added.append(b[j]); j += 1
-            } else {
-                if current == nil { current = Hunk(start: i, removed: [], added: []) }
-                current!.removed.append(a[i]); i += 1
-            }
-        }
-        if let h = current { hunks.append(h) }
-        return hunks
-    }
-
-    private static func isWord(_ s: String) -> Bool { s.count >= 2 && s.allSatisfy { $0.isASCII } }
-    private static func isSpace(_ s: String) -> Bool { s.allSatisfy { $0.isWhitespace || $0.isPunctuation } }
 }

@@ -109,13 +109,8 @@ public sealed class AsrEngine : IDisposable
     /// Two pieces' text: a space between them only where English goes on (a Latin letter or digit after a
     /// Latin letter, digit or ASCII punctuation); Chinese and the like join directly.
     /// </summary>
-    public static string Join(string a, string b)
-    {
-        if (a.Length == 0 || b.Length == 0) return a + b;
-        char last = a[^1], first = b[0];
-        static bool Latin(char c) => c < 128 && char.IsAsciiLetterOrDigit(c);
-        return Latin(first) && (Latin(last) || ".,!?;:".Contains(last)) ? a + " " + b : a + b;
-    }
+    public static string Join(string a, string b) =>
+        CoreLib.Text(new System.Text.Json.Nodes.JsonObject { ["op"] = "join", ["a"] = a, ["b"] = b })?.GetValue<string>() ?? a + b;
 
     Transcript DecodePiece(float[] samples, IReadOnlyCollection<string> hotwords)
     {
@@ -135,30 +130,11 @@ public sealed class AsrEngine : IDisposable
 }
 
 /// <summary>
-/// SenseVoice sometimes emits the end of an English word twice: a whole-word token followed by a
-/// piece that repeats its ending ("pending" + "ending", "mus" + "use"). Such a word is fixed only when
-/// the word as given is misspelled and the word without the repeat is spelled right, so real words
-/// ("singing", "papa") and names stay as they are.
+/// SenseVoice sometimes writes the end of an English word twice ("pendingending"); the shared core
+/// (core/src/text.rs) drops the repeat where that turns a misspelled word into a real one.
 /// </summary>
 public static class RepeatedEnding
 {
-    static readonly Regex Word = new("[A-Za-z]{5,}", RegexOptions.CultureInvariant);
-
-    public static string Fix(string text) => Word.Replace(text, m => Repaired(m.Value) ?? m.Value);
-
-    static string? Repaired(string word)
-    {
-        if (Phonetic.IsSpelledRight(word)) return null;
-        // Longest repeat first: "visualualization" drops "ual", not a shorter accident.
-        for (int length = word.Length / 2; length >= 2; length--)
-        {
-            for (int start = 0; start <= word.Length - 2 * length; start++)
-            {
-                if (string.CompareOrdinal(word, start, word, start + length, length) != 0) continue;
-                var fixedWord = word.Remove(start + length, length);
-                if (Phonetic.IsSpelledRight(fixedWord)) return fixedWord;
-            }
-        }
-        return null;
-    }
+    public static string Fix(string text) =>
+        CoreLib.Text(new System.Text.Json.Nodes.JsonObject { ["op"] = "repeatedEnding", ["text"] = text })?.GetValue<string>() ?? text;
 }

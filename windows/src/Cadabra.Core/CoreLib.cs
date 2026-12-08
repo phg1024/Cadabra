@@ -22,6 +22,7 @@ internal static class CoreLib
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_dictations_new();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern void cadabra_dictations_free(IntPtr dictations);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_dictations_handle(IntPtr dictations, byte[] request);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr cadabra_text(byte[] request);
 
     public static string Version => Marshal.PtrToStringUTF8(cadabra_core_version()) ?? "?";
 
@@ -44,4 +45,7 @@ internal static class CoreLib
         catch (JsonException) { return null; }
         finally { cadabra_free_string(answer); }
     }
+
+    /// <summary>One piece of text logic (cadabra_text, ops in core/src/ffi.rs): {"op": "fixes", ...} → its result.</summary>
+    public static JsonNode? Text(JsonObject request) => Call(request, cadabra_text)?["result"];
 }

@@ -33,6 +33,11 @@ void cadabra_dictations_free(CadabraDictations *dictations);
  *   -> {"type": "edit", "backspaces": 1, "insert": "...", "last": false} */
 char *cadabra_dictations_handle(CadabraDictations *dictations, const char *request);
 
+/* Text logic, no state: how text sounds, what an edit changed, the text around the cursor. Ops and their cases:
+ * core/src/ffi.rs (text_op), Tests/text-cases.json.
+ * {"op": "fixes", "typed": "...", "edited": "..."} -> {"result": [["heard", "meant"]]} */
+char *cadabra_text(const char *request);
+
 #ifdef __cplusplus
 }
 #endif

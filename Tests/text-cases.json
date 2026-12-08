@@ -1,0 +1,1479 @@
+[
+ {
+  "op": "phoneticKey",
+  "text": "不许",
+  "expect": "pasa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "push",
+  "expect": "pas"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "派森",
+  "expect": "pasan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "Python",
+  "expect": "patan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "杰森",
+  "expect": "sasan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "JSON",
+  "expect": "san"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "女儿",
+  "expect": "na"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "儿子",
+  "expect": "asa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "ender",
+  "expect": "anta"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "恩的",
+  "expect": "anta"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "重庆",
+  "expect": "sansan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "银行",
+  "expect": "ansan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "长大了",
+  "expect": "santana"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "肯贝",
+  "expect": "kanpa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "commit",
+  "expect": "kanat"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "语音输入法",
+  "expect": "ansanafa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "纠错模型",
+  "expect": "sakanasan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "录音太短",
+  "expect": "nantatan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "今天下午",
+  "expect": "santansafa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "GitHub",
+  "expect": "katap"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "记得把代码push到GitHub上",
+  "expect": "satapatanapastakatapsan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "Hello world",
+  "expect": "fanafant"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "dictation",
+  "expect": "taktatan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "dation",
+  "expect": "tatan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "赛福瑞",
+  "expect": "safana"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "Safari",
+  "expect": "safana"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "锅",
+  "expect": "ka"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "Go",
+  "expect": "ka"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "12夜",
+  "expect": "a"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "12页",
+  "expect": "a"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "电脑",
+  "expect": "tana"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "手机",
+  "expect": "sasa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "拳头",
+  "expect": "santa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "苹果",
+  "expect": "panka"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "绿色",
+  "expect": "nasa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "女生",
+  "expect": "nasan"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "略微",
+  "expect": "nafa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "Zürich",
+  "expect": "sanas"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "café",
+  "expect": "kafa"
+ },
+ {
+  "op": "phoneticKey",
+  "text": "naïve",
+  "expect": "nafa"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "不许",
+  "b": "push",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "不许",
+  "b": "派森",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "不许",
+  "b": "Python",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "push",
+  "b": "派森",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "push",
+  "b": "Python",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "push",
+  "b": "杰森",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "派森",
+  "b": "Python",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "派森",
+  "b": "杰森",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "派森",
+  "b": "JSON",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Python",
+  "b": "杰森",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Python",
+  "b": "JSON",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Python",
+  "b": "女儿",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "杰森",
+  "b": "JSON",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "杰森",
+  "b": "女儿",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "杰森",
+  "b": "儿子",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "JSON",
+  "b": "女儿",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "JSON",
+  "b": "儿子",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "JSON",
+  "b": "ender",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女儿",
+  "b": "儿子",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女儿",
+  "b": "ender",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女儿",
+  "b": "恩的",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "儿子",
+  "b": "ender",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "儿子",
+  "b": "恩的",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "儿子",
+  "b": "重庆",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "ender",
+  "b": "恩的",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "ender",
+  "b": "重庆",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "ender",
+  "b": "银行",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "恩的",
+  "b": "重庆",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "恩的",
+  "b": "银行",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "恩的",
+  "b": "长大了",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "重庆",
+  "b": "银行",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "重庆",
+  "b": "长大了",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "重庆",
+  "b": "肯贝",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "银行",
+  "b": "长大了",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "银行",
+  "b": "肯贝",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "银行",
+  "b": "commit",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "长大了",
+  "b": "肯贝",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "长大了",
+  "b": "commit",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "长大了",
+  "b": "语音输入法",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "肯贝",
+  "b": "commit",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "肯贝",
+  "b": "语音输入法",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "肯贝",
+  "b": "纠错模型",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "commit",
+  "b": "语音输入法",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "commit",
+  "b": "纠错模型",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "commit",
+  "b": "录音太短",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "语音输入法",
+  "b": "纠错模型",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "语音输入法",
+  "b": "录音太短",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "语音输入法",
+  "b": "今天下午",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "纠错模型",
+  "b": "录音太短",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "纠错模型",
+  "b": "今天下午",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "纠错模型",
+  "b": "GitHub",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "录音太短",
+  "b": "今天下午",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "录音太短",
+  "b": "GitHub",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "录音太短",
+  "b": "记得把代码push到GitHub上",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "今天下午",
+  "b": "GitHub",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "今天下午",
+  "b": "记得把代码push到GitHub上",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "今天下午",
+  "b": "Hello world",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "GitHub",
+  "b": "记得把代码push到GitHub上",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "GitHub",
+  "b": "Hello world",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "GitHub",
+  "b": "dictation",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "记得把代码push到GitHub上",
+  "b": "Hello world",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "记得把代码push到GitHub上",
+  "b": "dictation",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "记得把代码push到GitHub上",
+  "b": "dation",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Hello world",
+  "b": "dictation",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Hello world",
+  "b": "dation",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Hello world",
+  "b": "赛福瑞",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dictation",
+  "b": "dation",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dictation",
+  "b": "赛福瑞",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dictation",
+  "b": "Safari",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dation",
+  "b": "赛福瑞",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dation",
+  "b": "Safari",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dation",
+  "b": "锅",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "赛福瑞",
+  "b": "Safari",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "赛福瑞",
+  "b": "锅",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "赛福瑞",
+  "b": "Go",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Safari",
+  "b": "锅",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Safari",
+  "b": "Go",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Safari",
+  "b": "12夜",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "锅",
+  "b": "Go",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "锅",
+  "b": "12夜",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "锅",
+  "b": "12页",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Go",
+  "b": "12夜",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Go",
+  "b": "12页",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Go",
+  "b": "电脑",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12夜",
+  "b": "12页",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12夜",
+  "b": "电脑",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12夜",
+  "b": "手机",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12页",
+  "b": "电脑",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12页",
+  "b": "手机",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12页",
+  "b": "拳头",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "电脑",
+  "b": "手机",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "电脑",
+  "b": "拳头",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "电脑",
+  "b": "苹果",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "手机",
+  "b": "拳头",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "手机",
+  "b": "苹果",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "手机",
+  "b": "绿色",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "拳头",
+  "b": "苹果",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "拳头",
+  "b": "绿色",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "拳头",
+  "b": "女生",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "苹果",
+  "b": "绿色",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "苹果",
+  "b": "女生",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "苹果",
+  "b": "略微",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "绿色",
+  "b": "女生",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "绿色",
+  "b": "略微",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "绿色",
+  "b": "Zürich",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女生",
+  "b": "略微",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女生",
+  "b": "Zürich",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "女生",
+  "b": "café",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "略微",
+  "b": "Zürich",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "略微",
+  "b": "café",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "略微",
+  "b": "naïve",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Zürich",
+  "b": "café",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Zürich",
+  "b": "naïve",
+  "expect": false
+ },
+ {
+  "op": "soundsAlike",
+  "a": "café",
+  "b": "naïve",
+  "expect": true
+ },
+ {
+  "op": "soundsAlike",
+  "a": "不许",
+  "b": "push",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "派森",
+  "b": "Python",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "杰森",
+  "b": "JSON",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "and",
+  "b": "ender",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "赛福瑞",
+  "b": "Safari",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "锅",
+  "b": "Go",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "dation",
+  "b": "dictation",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "12夜",
+  "b": "12页",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Jaba",
+  "b": "Java",
+  "expect": true,
+  "note": "a mishearing"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "电脑",
+  "b": "手机",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "engine",
+  "b": "model",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "Swift",
+  "b": "Rust",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "OK",
+  "b": "Sure",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "拳头",
+  "b": "苹果",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "commit",
+  "b": "桌子",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "soundsAlike",
+  "a": "明天见",
+  "b": "好的",
+  "expect": false,
+  "note": "a rewrite"
+ },
+ {
+  "op": "isEnglishWord",
+  "text": "evaluate",
+  "expect": true
+ },
+ {
+  "op": "isEnglishWord",
+  "text": "push",
+  "expect": true
+ },
+ {
+  "op": "isEnglishWord",
+  "text": "Jaba",
+  "expect": false
+ },
+ {
+  "op": "isEnglishWord",
+  "text": "不许",
+  "expect": false
+ },
+ {
+  "op": "tokens",
+  "text": "用pi打3D件",
+  "expect": [
+   "用",
+   "pi",
+   "打",
+   "3D",
+   "件"
+  ]
+ },
+ {
+  "op": "tokens",
+  "text": "don't stop.",
+  "expect": [
+   "don't",
+   " ",
+   "stop",
+   "."
+  ]
+ },
+ {
+  "op": "tokens",
+  "text": "",
+  "expect": []
+ },
+ {
+  "op": "diff",
+  "a": [
+   "a",
+   "b",
+   "c"
+  ],
+  "b": [
+   "a",
+   "x",
+   "c",
+   "d"
+  ],
+  "expect": [
+   {
+    "start": 1,
+    "removed": [
+     "b"
+    ],
+    "added": [
+     "x"
+    ]
+   },
+   {
+    "start": 3,
+    "removed": [],
+    "added": [
+     "d"
+    ]
+   }
+  ]
+ },
+ {
+  "op": "fixes",
+  "typed": "我想试试用dation写邮件",
+  "edited": "我想试试用dictation写邮件",
+  "expect": [
+   [
+    "dation",
+    "dictation"
+   ]
+  ],
+  "note": "an English word misheard"
+ },
+ {
+  "op": "fixes",
+  "typed": "改完记得不许到远端。",
+  "edited": "改完记得push到远端。",
+  "expect": [
+   [
+    "不许",
+    "push"
+   ]
+  ],
+  "note": "Chinese heard for an English term"
+ },
+ {
+  "op": "fixes",
+  "typed": "我们去大道上看看",
+  "edited": "我们去大岛上看看",
+  "expect": [
+   [
+    "大道",
+    "大岛"
+   ]
+  ],
+  "note": "a single Chinese character keeps a neighbour"
+ },
+ {
+  "op": "fixes",
+  "typed": "还没有铺到远端的肯贝有几个",
+  "edited": "还没有push到远端的commit有几个",
+  "expect": [
+   [
+    "有铺",
+    "有push"
+   ],
+   [
+    "肯贝",
+    "commit"
+   ]
+  ],
+  "note": "two changes in one sentence"
+ },
+ {
+  "op": "fixes",
+  "typed": "The Luga Halla.",
+  "edited": "beluga Halluga.",
+  "expect": [
+   [
+    "The Luga Halla",
+    "beluga Halluga"
+   ]
+  ],
+  "note": "words separated only by a space are one change"
+ },
+ {
+  "op": "fixes",
+  "typed": "我去吃饭",
+  "edited": "我马上去吃饭",
+  "expect": [],
+  "note": "adding words is not a fix"
+ },
+ {
+  "op": "fixes",
+  "typed": "我马上去吃饭",
+  "edited": "我去吃饭",
+  "expect": [],
+  "note": "deleting words is not a fix"
+ },
+ {
+  "op": "fixes",
+  "typed": "今天天气很好我们出去走走吧",
+  "edited": "明天要下雨所以留在家里看书",
+  "expect": [],
+  "note": "a rewrite is not a fix"
+ },
+ {
+  "op": "fixes",
+  "typed": "一样的话",
+  "edited": "一样的话",
+  "expect": [],
+  "note": "nothing changed"
+ },
+ {
+  "op": "fixes",
+  "typed": "",
+  "edited": "加了一句",
+  "expect": [],
+  "note": "nothing was typed"
+ },
+ {
+  "op": "fixes",
+  "typed": "把pi接上网",
+  "edited": "把Pi接上网",
+  "expect": [],
+  "note": "a short case change is ignored"
+ },
+ {
+  "op": "fixes",
+  "typed": "放到github上",
+  "edited": "放到GitHub上",
+  "expect": [
+   [
+    "github",
+    "GitHub"
+   ]
+  ],
+  "note": "a long case change is kept"
+ },
+ {
+  "op": "fixes",
+  "typed": "好吧。",
+  "edited": "好吧！",
+  "expect": [],
+  "note": "punctuation only"
+ },
+ {
+  "op": "fixes",
+  "typed": "你好，我是谁",
+  "edited": "你好。我是谁",
+  "expect": [],
+  "note": "punctuation only"
+ },
+ {
+  "op": "substitutions",
+  "typed": "对应的屏幕，对应接口",
+  "edited": "dwin的屏幕，对应接口",
+  "expect": "dwin的屏幕，对应接口",
+  "note": "fixed one of two: the other was right"
+ },
+ {
+  "op": "substitutions",
+  "typed": "用派打",
+  "edited": "用pi打，然后发给你",
+  "expect": "用pi打",
+  "note": "went on typing: not what was said"
+ },
+ {
+  "op": "substitutions",
+  "typed": "嗯用派打",
+  "edited": "用pi打",
+  "expect": "嗯用pi打",
+  "note": "deleted a word: it was said"
+ },
+ {
+  "op": "pieces",
+  "original": "我用派打印",
+  "edited": "我用pi打印了",
+  "expect": [
+   {
+    "same": "我用"
+   },
+   {
+    "removed": "派",
+    "added": "pi"
+   },
+   {
+    "same": "打印"
+   },
+   {
+    "removed": "",
+    "added": "了"
+   }
+  ]
+ },
+ {
+  "op": "pieces",
+  "original": "Eruption来了",
+  "edited": "喷发来了",
+  "expect": [
+   {
+    "removed": "Eruption",
+    "added": "喷发"
+   },
+   {
+    "same": "来了"
+   }
+  ]
+ },
+ {
+  "op": "containsTerm",
+  "text": "拿Ender打支架",
+  "term": "ender",
+  "expect": true
+ },
+ {
+  "op": "containsTerm",
+  "text": "rendering",
+  "term": "ender",
+  "expect": false
+ },
+ {
+  "op": "containsTerm",
+  "text": "接上dwin的屏",
+  "term": "dwin",
+  "expect": true
+ },
+ {
+  "op": "containsTerm",
+  "text": "把板清了",
+  "term": "板",
+  "expect": true
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "this is pendingending",
+  "expect": "this is pending",
+  "note": "a repeated ending is dropped"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "an objectject here",
+  "expect": "an object here",
+  "note": "a repeated ending is dropped"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "visualualization",
+  "expect": "visualization",
+  "note": "a repeated ending is dropped"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "mususe home link里面",
+  "expect": "muse home link里面",
+  "note": "a repeated ending is dropped"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "singing and dancing",
+  "expect": "singing and dancing",
+  "note": "real words and names stay"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "Mississippi",
+  "expect": "Mississippi",
+  "note": "real words and names stay"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "用ender打印",
+  "expect": "用ender打印",
+  "note": "real words and names stay"
+ },
+ {
+  "op": "repeatedEnding",
+  "text": "pushes and pulled",
+  "expect": "pushes and pulled",
+  "note": "real words and names stay"
+ },
+ {
+  "op": "join",
+  "a": "你好",
+  "b": "世界",
+  "expect": "你好世界"
+ },
+ {
+  "op": "join",
+  "a": "hello",
+  "b": "world",
+  "expect": "hello world"
+ },
+ {
+  "op": "join",
+  "a": "done.",
+  "b": "next",
+  "expect": "done. next"
+ },
+ {
+  "op": "join",
+  "a": "好的",
+  "b": "OK",
+  "expect": "好的OK"
+ },
+ {
+  "op": "without",
+  "before": "mususe home link里面是什么东西？",
+  "after": "",
+  "typed": "mususe home link里面是什么东西？",
+  "expect": null,
+  "note": "the live draft is all there is"
+ },
+ {
+  "op": "without",
+  "before": "你看看HomeLink。mususe home link里面是什么东西？",
+  "after": "",
+  "typed": "mususe home link里面是什么东西？",
+  "expect": {
+   "before": "你看看HomeLink。",
+   "after": ""
+  }
+ },
+ {
+  "op": "without",
+  "before": "link里面是什么东西？",
+  "after": "后面",
+  "typed": "mususe home link里面是什么东西？",
+  "expect": {
+   "before": "",
+   "after": "后面"
+  },
+  "note": "a long draft: only its end was kept"
+ },
+ {
+  "op": "around",
+  "text": "Hi Jonathan, 你好",
+  "caret": 13,
+  "expect": {
+   "before": "Hi Jonathan,",
+   "after": "你好"
+  },
+  "note": "after the comma and space"
+ },
+ {
+  "op": "around",
+  "text": "Hi Jonathan, 你好",
+  "caret": 999,
+  "expect": {
+   "before": "Hi Jonathan, 你好",
+   "after": ""
+  }
+ },
+ {
+  "op": "around",
+  "text": "Hi Jonathan, 你好",
+  "caret": -3,
+  "expect": {
+   "before": "",
+   "after": "Hi Jonathan, 你好"
+  }
+ },
+ {
+  "op": "around",
+  "text": "👍ok",
+  "caret": 2,
+  "expect": {
+   "before": "👍",
+   "after": "ok"
+  },
+  "note": "the caret counts UTF-16 units"
+ },
+ {
+  "op": "around",
+  "text": "👍ok",
+  "caret": 1,
+  "expect": {
+   "before": "👍ok",
+   "after": ""
+  },
+  "note": "a caret inside a character counts as the end"
+ },
+ {
+  "op": "around",
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "caret": 1000,
+  "expect": {
+   "before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "after": "|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "note": "only the text near the caret"
+ },
+ {
+  "op": "contextWords",
+  "before": "Please ask Jonathan about the useState hook in the P2S file",
+  "after": "and kubectl logs",
+  "expect": [
+   "P2S",
+   "useState",
+   "kubectl",
+   "logs"
+  ],
+  "note": "names and identifiers, nearest first; \"logs\" isn't in the word list (no plurals), \"Jonathan\" is"
+ },
+ {
+  "op": "hotwordUsable",
+  "word": "abc",
+  "expect": true
+ },
+ {
+  "op": "hotwordUsable",
+  "word": "ab",
+  "expect": false
+ },
+ {
+  "op": "hotwordUsable",
+  "word": "推送",
+  "expect": true
+ },
+ {
+  "op": "hotwordUsable",
+  "word": "推",
+  "expect": false
+ }
+]

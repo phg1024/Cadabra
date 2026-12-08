@@ -158,3 +158,59 @@ pub unsafe extern "C" fn cadabra_dictations_handle(dictations: *mut Dictation, r
         serde_json::to_value(dictations.0.handle(request.event, request.now)).map_err(|e| e.to_string())
     })
 }
+
+// MARK: - Text
+
+/// One piece of text logic, no state: `{"op": "fixes", "typed": "...", "edited": "..."}` answers
+/// `{"result": [["heard", "meant"]]}`. The ops are in `text_op`; the cases in Tests/text-cases.json.
+///
+/// # Safety
+/// `request` must be a NUL-terminated string. The answer goes back to `cadabra_free_string`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_text(request: *const c_char) -> *mut c_char {
+    guarded(request, |text| {
+        let request: Value = serde_json::from_str(text).map_err(|e| format!("bad request: {e}"))?;
+        Ok(json!({ "result": text_op(&request)? }))
+    })
+}
+
+/// Answers one text request; the Rust tests call it too, so the case file goes through the same door.
+pub fn text_op(request: &Value) -> Result<Value, String> {
+    use crate::text;
+    let s = |key: &str| request.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing \"{key}\""));
+    let op = s("op")?;
+    Ok(match op {
+        "phoneticKey" => json!(text::phonetic_key(s("text")?)),
+        "soundsAlike" => json!(text::sounds_alike(s("a")?, s("b")?)),
+        "isEnglishWord" => json!(text::is_english_word(s("text")?)),
+        "isSpelledRight" => json!(text::is_spelled_right(s("word")?)),
+        "tokens" => json!(text::tokens(s("text")?)),
+        "diff" => {
+            let list = |key: &str| -> Result<Vec<String>, String> {
+                serde_json::from_value(request.get(key).cloned().unwrap_or_default()).map_err(|e| format!("\"{key}\": {e}"))
+            };
+            json!(text::diff(&list("a")?, &list("b")?))
+        }
+        "fixes" => json!(text::fixes(s("typed")?, s("edited")?)),
+        "pieces" => json!(text::pieces(s("original")?, s("edited")?)),
+        "substitutions" => json!(text::substitutions(s("typed")?, s("edited")?)),
+        "containsTerm" => json!(text::contains_term(s("text")?, s("term")?)),
+        "repeatedEnding" => json!(text::repeated_ending(s("text")?)),
+        "join" => json!(text::join(s("a")?, s("b")?)),
+        "around" => {
+            let caret = request.get("caret").and_then(Value::as_i64).ok_or("missing \"caret\"")?;
+            let (before, after) = text::around(s("text")?, caret);
+            json!({ "before": before, "after": after })
+        }
+        "without" => match text::without(s("before")?, s("after")?, s("typed")?) {
+            Some((before, after)) => json!({ "before": before, "after": after }),
+            None => Value::Null,
+        },
+        "contextWords" => {
+            let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+            json!(text::context_words(s("before")?, s("after")?, limit))
+        }
+        "hotwordUsable" => json!(text::hotword_usable(s("word")?)),
+        _ => return Err(format!("unknown op \"{op}\"")),
+    })
+}

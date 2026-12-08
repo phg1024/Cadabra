@@ -3,21 +3,6 @@ import Foundation
 import Testing
 @testable import Cadabra
 
-struct RepeatedEndingTests {
-    @Test func dropsARepeatedEnding() {
-        #expect(RepeatedEnding.fix("this is pendingending") == "this is pending")
-        #expect(RepeatedEnding.fix("an objectject here") == "an object here")
-        #expect(RepeatedEnding.fix("visualualization") == "visualization")
-        #expect(RepeatedEnding.fix("mususe home link里面") == "muse home link里面")   // the model hears "mus" + "use"
-    }
-
-    @Test func leavesRealWordsAndNamesAlone() {
-        #expect(RepeatedEnding.fix("singing and dancing") == "singing and dancing")
-        #expect(RepeatedEnding.fix("Mississippi") == "Mississippi")
-        #expect(RepeatedEnding.fix("用ender打印") == "用ender打印")
-    }
-}
-
 struct HotkeyTests {
     let rightOption = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x40)
     let leftOption = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)

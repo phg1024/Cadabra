@@ -13,7 +13,7 @@
     <ProjectReference Include="..\..\src\Cadabra.Core\Cadabra.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\phonetic-golden.json" Link="phonetic-golden.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\Tests\text-cases.json" Link="text-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\Tests\key-sequences.json" Link="key-sequences.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\Tests\dictation-scenarios.json" Link="dictation-scenarios.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

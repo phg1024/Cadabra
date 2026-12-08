@@ -10,21 +10,14 @@ struct FocusContext: Equatable {
     var before: String
     var after: String
 
-    static let beforeLimit = 400, afterLimit = 150
-
     var isEmpty: Bool { before.isEmpty && after.isEmpty }
 
     /// Without `typed` (the dictation's own live draft) where it sits, just before the cursor; nil when
     /// nothing else is left.
     func without(_ typed: String) -> FocusContext? {
-        var context = self
-        if let range = before.range(of: typed, options: .backwards) {
-            context.before.removeSubrange(range)
-        } else if typed.hasSuffix(before) {
-            context.before = ""   // a long draft: all that was kept before the cursor is its end
-        }
-        return context.isEmpty ? nil : context
+        (Core.text(["op": "without", "before": before, "after": after, "typed": typed]) as? [String: String]).map(Self.init)
     }
+
 
     @MainActor
     static func read() -> FocusContext? {
@@ -44,29 +37,23 @@ struct FocusContext: Equatable {
         return context.isEmpty ? nil : context
     }
 
-    /// The text up to `beforeLimit` characters before the caret (a UTF-16 offset) and `afterLimit` after it.
+    /// The text up to 400 characters before the caret (a UTF-16 offset) and 150 after it.
     static func around(_ text: String, caret: Int) -> FocusContext {
-        let utf16 = text.utf16
-        let at = utf16.index(utf16.startIndex, offsetBy: min(max(caret, 0), utf16.count))
-        let index = String.Index(at, within: text) ?? text.endIndex
-        return FocusContext(before: String(text[..<index].suffix(beforeLimit)).trimmingCharacters(in: .whitespacesAndNewlines),
-                            after: String(text[index...].prefix(afterLimit)).trimmingCharacters(in: .whitespacesAndNewlines))
+        FocusContext(Core.text(["op": "around", "text": text, "caret": caret]) as? [String: String] ?? [:])
     }
 
     /// Words worth favouring while recognizing: names and identifiers rather than everyday English
     /// (Jonathan, useState, kubectl, P2S), nearest the cursor first, at most `limit`.
     func words(limit: Int = 20) -> [String] {
-        func candidates(_ s: String) -> [String] { s.ranges(of: #/[A-Za-z][A-Za-z0-9_]{2,}/#).map { String(s[$0]) } }
-        var seen = Set<String>()
-        let near = candidates(before).reversed() + candidates(after)
-        return near.filter { word in
-            let inner = word.dropFirst()
-            let unusual = inner.contains(where: \.isUppercase) || word.contains(where: { $0.isNumber || $0 == "_" })
-                || !Phonetic.isEnglishWord(word)
-            return unusual && HotwordDecoder.usable(word) && seen.insert(word.lowercased()).inserted
-        }.prefix(limit).map { $0 }
+        Core.text(["op": "contextWords", "before": before, "after": after, "limit": limit]) as? [String] ?? []
     }
 
     /// For the correction model: the text with the cursor marked.
     var prompt: String { "\(before)⟨光标⟩\(after)" }
+}
+
+private extension FocusContext {
+    init(_ parts: [String: String]) {
+        self.init(before: parts["before"] ?? "", after: parts["after"] ?? "")
+    }
 }
