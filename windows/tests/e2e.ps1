@@ -60,7 +60,14 @@ function WaitFor([scriptblock] $condition, [int] $seconds, [string] $what) {
 
 $log = Join-Path $OutDir 'cadabra.log'
 $box = Join-Path $OutDir 'box.txt'
-function BoxText { if (Test-Path $box) { [System.IO.File]::ReadAllText($box) } else { '' } }
+# The test window rewrites box.txt as the text changes: a read that meets a write is tried again.
+function BoxText {
+    for ($i = 0; $i -lt 10; $i++) {
+        try { if (Test-Path $box) { return [System.IO.File]::ReadAllText($box) } else { return '' } }
+        catch [System.IO.IOException] { Start-Sleep -Milliseconds 50 }
+    }
+    return ''
+}
 function LogText { if (Test-Path $log) { [System.IO.File]::ReadAllText($log) } else { '' } }
 
 # Settings as a first-time user would have them, minus the welcome balloon and sounds.
