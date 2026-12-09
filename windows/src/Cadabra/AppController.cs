@@ -297,25 +297,12 @@ internal sealed class AppController : IDisposable
                 hud.ShowWorking(S.T($"正在翻译：{recognized}", $"Translating: {recognized}"));
                 var vocabulary = string.Join(", ", new[] { Prefs.Vocabulary }.Concat(Learned.Terms.Take(30)).Where(s => s.Length > 0));
                 var clock = Stopwatch.StartNew();
-                try
-                {
-                    await Corrector.Shared.ReadyAsync(cancel.Token);
-                    try
-                    {
-                        corrected = await Corrector.Shared.CorrectAsync(recognized, vocabulary, Learned.HintsFor(recognized), Learned.Keep(Prefs.Vocabulary), context);
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception e) { Cadabra.Log.Write($"correction left the text as it was: {e.GetType().Name}"); }
-                    var source = corrected ?? recognized;
-                    if (source != recognized) hud.ShowWorking(S.T($"正在翻译：{source}", $"Translating: {source}"));
-                    translated = await Corrector.Shared.TranslateAsync(source, vocabulary, Learned.HintsFor(recognized), context);
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception e)
-                {
-                    untranslated = true;
-                    Cadabra.Log.Write($"translation left the text in Chinese: {e.GetType().Name}");
-                }
+                var english = await EnglishDictation.MakeAsync(recognized,
+                    ready: () => Corrector.Shared.ReadyAsync(cancel.Token),
+                    correct: text => Corrector.Shared.CorrectAsync(text, vocabulary, Learned.HintsFor(recognized), Learned.Keep(Prefs.Vocabulary), context),
+                    translate: text => Corrector.Shared.TranslateAsync(text, vocabulary, Learned.HintsFor(recognized), context),
+                    translating: source => hud.ShowWorking(S.T($"正在翻译：{source}", $"Translating: {source}")));
+                (corrected, translated, untranslated) = (english.Corrected, english.Translated, english.Failed);
                 Cadabra.Log.Write($"recognized in {transcript.Latency * 1000:0} ms, corrected (changed: {corrected != null && corrected != recognized}) and translated in {clock.ElapsedMilliseconds} ms");
             }
             else if (Prefs.Correction && recognized.Length > 0)
@@ -342,7 +329,7 @@ internal sealed class AppController : IDisposable
                 Cadabra.Log.Write($"recognized in {transcript.Latency * 1000:0} ms");
             }
             if (cancel.IsCancellationRequested) return;
-            await DeliverAsync(transcript, translated ?? corrected ?? recognized, target, dictation, learn: translated == null, cancel: cancel.Token);
+            await DeliverAsync(transcript, translated ?? corrected ?? recognized, target, dictation, learn: EnglishDictation.Learnable(translated), cancel: cancel.Token);
             if (untranslated && !IsRecording) hud.Flash(S.T("没能翻译成英文，输入的是中文", "Couldn’t translate it; typed in Chinese"));
         }
         catch (OperationCanceledException) { }

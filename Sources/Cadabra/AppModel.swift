@@ -318,6 +318,14 @@ final class AppModel: ObservableObject {
     func stop() { send(.finish) }
 
     /// Begins the recording (`keys` is already recording). The microphone is usually open since the press; false without permission.
+    /// Whether a recording's words should go into the field as they come: live text in the field, pasting on, a
+    /// dictation (not a rewrite or a question), a field to type into, Accessibility allowed, and not another
+    /// computer's screen (typed keys may not arrive as typed there, and its field can't be read).
+    nonisolated static func wantsLiveTyping(livePreview: LivePreview, autoPaste: Bool, mode: Mode,
+                                            target: TextInjector.Target?, trusted: Bool) -> Bool {
+        livePreview == .field && autoPaste && mode == .dictate && target != nil && target?.remote != true && trusted
+    }
+
     private func start(mode: Mode) -> Bool {
         guard micStatus == .authorized else {
             requestMicrophone()
@@ -333,8 +341,8 @@ final class AppModel: ObservableObject {
         // Into the field only when nothing earlier is still on its way there (the core checks that), and not on
         // another computer's screen, where typed keys may not arrive as typed and the field can't be read.
         let target = TextInjector.Target.current()
-        let liveWanted = prefs.livePreview == .field && prefs.autoPaste && mode == .dictate && target != nil
-            && target?.remote != true && AXIsProcessTrusted()
+        let liveWanted = Self.wantsLiveTyping(livePreview: prefs.livePreview, autoPaste: prefs.autoPaste, mode: mode,
+                                              target: target, trusted: AXIsProcessTrusted())
         let started = dictations.start(liveWanted: liveWanted)
         let dictation = Dictation(id: started.id, live: started.live, drafted: started.live, target: target)
         current = dictation
@@ -440,18 +448,18 @@ final class AppModel: ObservableObject {
                     hud.show(.thinking(t("正在翻译：\(recognized)", "Translating: \(recognized)")))
                     let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
                     let began = Date()
-                    do {
+                    let english = await EnglishDictation.make(recognized, ready: {
                         try await Corrector.shared.ready()
                         Corrector.shared.scheduleRest()
-                        corrected = try? await Corrector.shared.correct(recognized, vocabulary: vocabulary, learned: learned.hints(for: recognized),
-                                                                        keep: learned.keep(vocabulary: prefs.vocabulary), context: context)
-                        let source = corrected ?? recognized
-                        if source != recognized { hud.show(.thinking(t("正在翻译：\(source)", "Translating: \(source)"))) }
-                        translated = try await Corrector.shared.translate(source, vocabulary: vocabulary,
-                                                                          learned: learned.hints(for: recognized), context: context)
-                    } catch {
-                        untranslated = true
-                    }
+                    }, correct: {
+                        try? await Corrector.shared.correct($0, vocabulary: vocabulary, learned: learned.hints(for: recognized),
+                                                            keep: learned.keep(vocabulary: prefs.vocabulary), context: context)
+                    }, translate: {
+                        try await Corrector.shared.translate($0, vocabulary: vocabulary, learned: learned.hints(for: recognized), context: context)
+                    }, translating: { source in
+                        hud.show(.thinking(t("正在翻译：\(source)", "Translating: \(source)")))
+                    })
+                    (corrected, translated, untranslated) = (english.corrected, english.translated, english.failed)
                     log.notice("recognized in \(Int(transcript.latency * 1000)) ms, corrected (changed: \(corrected.map { $0 != recognized } ?? false)) and translated in \(Int(Date().timeIntervalSince(began) * 1000)) ms\(untranslated ? " (failed, kept in Chinese)" : "")")
                 } else if prefs.correction, !recognized.isEmpty {
                     if Corrector.shared.isReady {
@@ -470,7 +478,7 @@ final class AppModel: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 let (text, id) = await deliver(transcript, text: translated ?? corrected ?? recognized, to: target,
-                                               dictation: dictation, learn: translated == nil)
+                                               dictation: dictation, learn: EnglishDictation.learnable(translated: translated))
                 if untranslated, !isRecording {
                     hud.flash(.message(t("没能翻译成英文，输入的是中文", "Couldn’t translate it; typed in Chinese"), symbol: "exclamationmark.triangle"))
                 }

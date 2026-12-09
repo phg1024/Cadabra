@@ -500,3 +500,35 @@ extension Corrector: URLSessionDownloadDelegate {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
+
+/// Translate into English, as a dictation goes through it: corrected first, exactly as without translation, then
+/// the corrected sentence translated; if that fails, the text goes in untranslated. The model steps are passed in.
+struct EnglishDictation: Equatable {
+    var corrected: String?
+    var translated: String?
+    /// The translation failed (or the model never got ready): the text goes in untranslated.
+    var failed = false
+
+    /// What gets typed.
+    func text(recognized: String) -> String { translated ?? corrected ?? recognized }
+
+    /// The user's edits to what was typed are mishearings to learn from, unless it's a translation (not what was said).
+    static func learnable(translated: String?) -> Bool { translated == nil }
+
+    /// `translating` is told the sentence being translated when correction changed it.
+    @MainActor
+    static func make(_ recognized: String, ready: () async throws -> Void, correct: (String) async -> String?,
+                     translate: (String) async throws -> String, translating: (String) -> Void = { _ in }) async -> EnglishDictation {
+        var result = EnglishDictation()
+        do {
+            try await ready()
+            result.corrected = await correct(recognized)
+            let source = result.corrected ?? recognized
+            if source != recognized { translating(source) }
+            result.translated = try await translate(source)
+        } catch {
+            result.failed = true
+        }
+        return result
+    }
+}

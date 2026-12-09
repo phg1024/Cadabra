@@ -581,3 +581,39 @@ public sealed class Corrector : IDisposable
     /// <summary>Only a model that takes more than a third of the memory is put to rest.</summary>
     public static bool Rests(ulong modelBytes, ulong memory) => modelBytes > memory / 3;
 }
+
+/// <summary>
+/// Translate into English, as a dictation goes through it: corrected first, exactly as without translation, then
+/// the corrected sentence translated; if that fails, the text goes in untranslated. The model steps are passed in.
+/// </summary>
+public sealed record EnglishDictation(string? Corrected, string? Translated, bool Failed)
+{
+    /// <summary>What gets typed.</summary>
+    public string Text(string recognized) => Translated ?? Corrected ?? recognized;
+
+    /// <summary>The user's edits to what was typed are mishearings to learn from, unless it's a translation (not what was said).</summary>
+    public static bool Learnable(string? translated) => translated == null;
+
+    /// <summary><paramref name="translating"/> is told the sentence being translated when correction changed it. Cancelling goes through.</summary>
+    public static async Task<EnglishDictation> MakeAsync(string recognized, Func<Task> ready, Func<string, Task<string>> correct,
+                                                         Func<string, Task<string>> translate, Action<string>? translating = null)
+    {
+        string? corrected = null;
+        try
+        {
+            await ready();
+            try { corrected = await correct(recognized); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception e) { Log.Write($"correction left the text as it was: {e.GetType().Name}"); }
+            var source = corrected ?? recognized;
+            if (source != recognized) translating?.Invoke(source);
+            return new(corrected, await translate(source), false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception e)
+        {
+            Log.Write($"translation left the text in Chinese: {e.GetType().Name}");
+            return new(corrected, null, true);
+        }
+    }
+}

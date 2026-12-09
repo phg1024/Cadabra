@@ -22,7 +22,7 @@ enum TextInjector {
         @MainActor static func current() -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
             return Target(pid: app.processIdentifier, element: focusedElement(),
-                          remote: app.bundleIdentifier.map(remoteViewers.contains) ?? false)
+                          remote: isRemoteViewer(app.bundleIdentifier))
         }
 
         /// Still in front, and (when the app tells) the same field.
@@ -83,6 +83,9 @@ enum TextInjector {
         "com.p5sys.jump.mac.viewer", "com.p5sys.jump.mac.viewer.web",
         "com.realvnc.vncviewer", "com.teamviewer.TeamViewer", "com.philandro.anydesk", "tv.parsec.www",
     ]
+    static func isRemoteViewer(_ bundleIdentifier: String?) -> Bool {
+        bundleIdentifier.map(remoteViewers.contains) ?? false
+    }
     /// How long a remote viewer gets to send the clipboard over before ⌘V.
     static let remoteClipboardDelay = 0.35
 
@@ -90,22 +93,34 @@ enum TextInjector {
     /// forwards only that: it drops a V that merely carries the ⌘ flag, and sends a plain "v" without the left-⌘ bit.
     private static func postRemoteCommandV() async {
         let source = CGEventSource(stateID: .combinedSessionState)
-        let leftCommand = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x08 | 0x100)   // NX_DEVICELCMDKEYMASK, non-coalesced
-        func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags, modifier: Bool = false) {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return }
-            if modifier { event.type = .flagsChanged }
-            event.flags = flags
+        for (i, stroke) in remoteCommandV.enumerated() {
+            if i > 0 { try? await Task.sleep(for: .milliseconds(30)) }
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: stroke.key, keyDown: stroke.down) else { continue }
+            if stroke.modifier { event.type = .flagsChanged }
+            event.flags = stroke.flags
             event.setIntegerValueField(.eventSourceUserData, value: eventMarker)
             event.post(tap: .cghidEventTap)
         }
-        post(55, down: true, flags: leftCommand, modifier: true)
-        try? await Task.sleep(for: .milliseconds(30))
-        post(9, down: true, flags: leftCommand)
-        try? await Task.sleep(for: .milliseconds(30))
-        post(9, down: false, flags: leftCommand)
-        try? await Task.sleep(for: .milliseconds(30))
-        post(55, down: false, flags: CGEventFlags(rawValue: 0x100), modifier: true)
     }
+
+    /// One key event: a key going down or up (`modifier`: a ⌘ or the like, sent as flagsChanged) with these flags.
+    struct KeyStroke: Equatable {
+        let key: CGKeyCode
+        let down: Bool
+        let flags: CGEventFlags
+        var modifier = false
+    }
+
+    /// The events of `postRemoteCommandV`: left ⌘ down on its own, V down and up with the left-⌘ flags, ⌘ up.
+    static let remoteCommandV: [KeyStroke] = {
+        let leftCommand = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x08 | 0x100)   // NX_DEVICELCMDKEYMASK, non-coalesced
+        return [
+            KeyStroke(key: 55, down: true, flags: leftCommand, modifier: true),
+            KeyStroke(key: 9, down: true, flags: leftCommand),
+            KeyStroke(key: 9, down: false, flags: leftCommand),
+            KeyStroke(key: 55, down: false, flags: CGEventFlags(rawValue: 0x100), modifier: true),
+        ]
+    }()
 
     /// The selected text in the app in front: through Accessibility, or where the app doesn't say, by
     /// copying it (⌘C) and putting the clipboard back. Empty when nothing is selected.
