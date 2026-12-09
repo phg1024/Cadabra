@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Cadabra;
@@ -60,63 +61,82 @@ public sealed class AsrEngine : IDisposable
 
     /// <summary>
     /// SenseVoice reads a sentence or two at a time: given a long recording in one go it drops whole
-    /// stretches. So longer audio is cut at its quietest moments into pieces of at most <see cref="MaxPiece"/>
-    /// seconds, read one by one and joined.
+    /// stretches. So longer audio is cut at its quietest moments into pieces of at most 12 seconds, and each
+    /// cut is read once more on its own, so the words across it are heard whole; the shared core puts the
+    /// reads together where they agree (core/src/pieces.rs).
     /// </summary>
-    public const double MaxPiece = 12;
-    public const double MinPiece = 6;
-
     Transcript Decode(float[] samples, IReadOnlyCollection<string> hotwords)
     {
-        var pieces = Pieces(samples.Length, i => samples[i]);
+        var pieces = Pieces(samples);
         if (pieces.Count <= 1) return DecodePiece(samples, hotwords);
         var clock = Stopwatch.StartNew();
-        var text = "";
-        foreach (var (start, end) in pieces)
-            text = Join(text, DecodePiece(samples[start..end], hotwords).Text);
-        return new Transcript(text, (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
-    }
-
-    /// <summary>
-    /// Where to cut <paramref name="count"/> samples: at the quietest 20 ms (smoothed over 100 ms) between
-    /// MinPiece and MaxPiece seconds into what is left, again and again.
-    /// </summary>
-    public static List<(int Start, int End)> Pieces(int count, Func<int, float> sample)
-    {
-        int frame = SampleRate / 50;
-        int maxLength = (int)(MaxPiece * SampleRate), minLength = (int)(MinPiece * SampleRate);
-        var ranges = new List<(int, int)>();
-        int start = 0;
-        while (count - start > maxLength)
+        var reads = new JsonArray();
+        foreach (var piece in pieces)
         {
-            int best = start + maxLength;
-            float bestEnergy = float.PositiveInfinity;
-            int at = start + minLength;
-            while (at + frame * 5 <= start + maxLength)
+            var (scores, tokens) = Tokens(samples[piece.Start..piece.End], hotwords);
+            var read = new JsonObject
             {
-                float energy = 0;
-                for (int i = at; i < at + frame * 5; i += 4) { float v = sample(i); energy += v * v; }
-                if (energy < bestEnergy) { bestEnergy = energy; best = at + frame * 5 / 2; }
-                at += frame;
-            }
-            ranges.Add((start, best));
-            start = best;
+                ["start"] = piece.Start,
+                ["keepFrom"] = piece.KeepFrom,
+                ["tokens"] = new JsonArray(tokens.Select(t => (JsonNode?)t).ToArray()),
+            };
+            if (piece.KeepTo is double to) read["keepTo"] = to;
+            if (Times(tokens, scores) is { } times) read["times"] = new JsonArray(times.Select(t => (JsonNode?)t).ToArray());
+            reads.Add(read);
         }
-        ranges.Add((start, count));
-        return ranges;
+        var stitched = CoreLib.Text(new JsonObject { ["op"] = "stitch", ["reads"] = reads }) as JsonArray;
+        var all = stitched?.Select(t => t!.GetValue<int>()).ToList()
+            ?? WholePieces(pieces).SelectMany(i => reads[i]!["tokens"]!.AsArray().Select(t => t!.GetValue<int>())).ToList();
+        return new Transcript(Clean(net!.TextOf(all)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
     }
 
     /// <summary>
-    /// Two pieces' text: a space between them only where English goes on (a Latin letter or digit after a
-    /// Latin letter, digit or ASCII punctuation); Chinese and the like join directly.
+    /// One read of a long recording: samples Start..End, whose own words are from KeepFrom to KeepTo seconds
+    /// into them (null: to the end).
     /// </summary>
-    public static string Join(string a, string b) =>
-        CoreLib.Text(new System.Text.Json.Nodes.JsonObject { ["op"] = "join", ["a"] = a, ["b"] = b })?.GetValue<string>() ?? a + b;
+    public sealed record Piece(int Start, int End, double KeepFrom, double? KeepTo);
+
+    /// <summary>
+    /// What the core reads of <paramref name="samples"/>: the pieces it cuts them into (at quiet moments, at
+    /// most 12 s each) and, between each two, the window around their cut.
+    /// </summary>
+    public static unsafe List<Piece> Pieces(float[] samples)
+    {
+        JsonNode? answer;
+        fixed (float* p = samples) answer = CoreLib.Answer(CoreLib.cadabra_pieces(p, (nuint)samples.Length));
+        var list = (answer as JsonArray)?.Select(x => new Piece(
+            x!["start"]!.GetValue<int>(), x["end"]!.GetValue<int>(),
+            x["keepFrom"]!.GetValue<double>(), x["keepTo"]?.GetValue<double>())).ToList();
+        return list is { Count: > 0 } ? list : [new Piece(0, samples.Length, 0, null)];
+    }
+
+    /// <summary>Which of <paramref name="pieces"/> are the recording's pieces, not the windows between them.</summary>
+    public static IEnumerable<int> WholePieces(IReadOnlyList<Piece> pieces) =>
+        Enumerable.Range(0, (pieces.Count + 1) / 2).Select(i => 2 * i);
+
+    /// <summary>When each of <paramref name="tokens"/> decoded from <paramref name="scores"/> is said, in seconds into the piece.</summary>
+    public static unsafe List<double>? Times(IReadOnlyList<int> tokens, SenseVoiceNet.Scores scores)
+    {
+        if (scores.Logp.Length < scores.Frames * scores.Vocabulary) return null;
+        var ids = tokens.Select(t => (nuint)t).ToArray();
+        JsonNode? answer;
+        fixed (float* logp = scores.Logp)
+        fixed (nuint* p = ids)
+            answer = CoreLib.Answer(CoreLib.cadabra_ctc_times(logp, (nuint)scores.Frames, (nuint)scores.Vocabulary,
+                (nuint)SenseVoiceNet.Blank, p, (nuint)ids.Length));
+        return (answer as JsonArray)?.Select(t => t!.GetValue<double>()).ToList();
+    }
 
     Transcript DecodePiece(float[] samples, IReadOnlyCollection<string> hotwords)
     {
-        if (net == null) throw new InvalidOperationException(S.T("SenseVoice 模型加载失败", "Could not load the SenseVoice model"));
         var clock = Stopwatch.StartNew();
+        var (_, tokens) = Tokens(samples, hotwords);
+        return new Transcript(Clean(net!.TextOf(tokens)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
+    }
+
+    (SenseVoiceNet.Scores, List<int>) Tokens(float[] samples, IReadOnlyCollection<string> hotwords)
+    {
+        if (net == null) throw new InvalidOperationException(S.T("SenseVoice 模型加载失败", "Could not load the SenseVoice model"));
         var scores = net.Run(samples, language.Code());
         var words = hotwords.Where(HotwordDecoder.Usable).ToList();
         if (decoder == null || !decoder.Value.Words.SequenceEqual(words))
@@ -124,8 +144,7 @@ public sealed class AsrEngine : IDisposable
             decoder?.Decoder.Dispose();
             decoder = (words, new HotwordDecoder(words, net.Pieces));
         }
-        var tokens = decoder.Value.Decoder.Decode(scores) ?? SenseVoiceNet.Greedy(scores);
-        return new Transcript(Clean(net.TextOf(tokens)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
+        return (scores, decoder.Value.Decoder.Decode(scores) ?? SenseVoiceNet.Greedy(scores));
     }
 
     static readonly Regex Tags = new(@"<\|[^|]*\|>", RegexOptions.CultureInvariant);

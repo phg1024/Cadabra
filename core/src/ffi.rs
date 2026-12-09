@@ -248,12 +248,107 @@ pub unsafe extern "C" fn cadabra_hotwords_decode(
     }
 }
 
-/// Text ops for the hotword decoder's parts, for the case file.
+/// The pieces a long recording is read in (`count` samples at 16 kHz), as
+/// `[{"start", "end", "keepFrom", "keepTo"}]`: read samples `start..end`, keep the tokens said from `keepFrom` to
+/// before `keepTo` seconds into them (null: to the end). One piece, all of it, for a short recording.
+///
+/// # Safety
+/// `samples` points to `count` floats that stay valid for this call (or is null with `count` 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_pieces(samples: *const f32, count: usize) -> *mut c_char {
+    let samples: &[f32] = if count == 0 || samples.is_null() {
+        &[]
+    } else {
+        // SAFETY: per the contract.
+        unsafe { std::slice::from_raw_parts(samples, count) }
+    };
+    match catch_unwind(|| pieces_json(&crate::pieces::pieces(samples))) {
+        Ok(value) => reply(value),
+        Err(_) => error("internal error"),
+    }
+}
+
+fn pieces_json(pieces: &[crate::pieces::Piece]) -> Value {
+    json!(pieces.iter().map(|p| json!({ "start": p.start, "end": p.end, "keepFrom": p.keep_from, "keepTo": p.keep_to })).collect::<Vec<_>>())
+}
+
+/// When each of `tokens` (as decoded from `logp`, frames × vocabulary log-probabilities) is said, in seconds into
+/// the piece, as a JSON list; null if they can't be aligned.
+///
+/// # Safety
+/// `logp` points to `frames * vocabulary` floats and `tokens` to `count` token ids, valid for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_ctc_times(
+    logp: *const f32,
+    frames: usize,
+    vocabulary: usize,
+    blank: usize,
+    tokens: *const usize,
+    count: usize,
+) -> *mut c_char {
+    if count == 0 || tokens.is_null() {
+        return reply(json!([]));
+    }
+    // SAFETY: per the contract.
+    let tokens = unsafe { std::slice::from_raw_parts(tokens, count) };
+    let Some(size) = frames.checked_mul(vocabulary) else { return error("too many scores") };
+    if logp.is_null() || size == 0 {
+        return reply(Value::Null);
+    }
+    // SAFETY: per the contract.
+    let logp = unsafe { std::slice::from_raw_parts(logp, size) };
+    match catch_unwind(|| crate::pieces::times(logp, frames, vocabulary, blank, tokens)) {
+        Ok(times) => reply(json!(times)),
+        Err(_) => error("internal error"),
+    }
+}
+
+/// Text ops for the hotword decoder's parts and the pieces of a long recording, for the case file.
 fn hotword_op(op: &str, request: &Value) -> Option<Result<Value, String>> {
     let strings = |key: &str| -> Result<Vec<String>, String> {
         serde_json::from_value(request.get(key).cloned().unwrap_or_default()).map_err(|e| format!("\"{key}\": {e}"))
     };
+    // Frames given as {piece: log-probability}, anything not named at `rest`.
+    let scores = |pieces: &[String]| -> Result<(Vec<f32>, usize), String> {
+        let frames: Vec<std::collections::HashMap<String, f32>> =
+            serde_json::from_value(request.get("frames").cloned().unwrap_or_default()).map_err(|e| format!("\"frames\": {e}"))?;
+        let rest = request.get("rest").and_then(Value::as_f64).unwrap_or(-30.0) as f32;
+        let mut logp = Vec::with_capacity(frames.len() * pieces.len());
+        for frame in &frames {
+            logp.extend(pieces.iter().map(|p| frame.get(p).copied().unwrap_or(rest)));
+        }
+        Ok((logp, frames.len()))
+    };
+    let ids = |pieces: &[String], key: &str| -> Result<Vec<usize>, String> {
+        strings(key)?.iter().map(|t| pieces.iter().position(|p| p == t).ok_or(format!("no piece {t}"))).collect()
+    };
     Some(match op {
+        // "audio": [[seconds, level], ...]: that long at that constant level, one after another.
+        "audioPieces" => (|| {
+            let parts: Vec<(f64, f32)> =
+                serde_json::from_value(request.get("audio").cloned().unwrap_or_default()).map_err(|e| format!("\"audio\": {e}"))?;
+            let samples: Vec<f32> = parts
+                .iter()
+                .flat_map(|&(seconds, level)| std::iter::repeat_n(level, (seconds * crate::pieces::SAMPLE_RATE as f64).round() as usize))
+                .collect();
+            Ok(pieces_json(&crate::pieces::pieces(&samples)))
+        })(),
+        "ctcAlign" => (|| {
+            let pieces = strings("pieces")?;
+            let (logp, frames) = scores(&pieces)?;
+            Ok(json!(crate::pieces::align(&logp, frames, pieces.len(), 0, &ids(&pieces, "tokens")?)))
+        })(),
+        "ctcTimes" => (|| {
+            let pieces = strings("pieces")?;
+            let (logp, frames) = scores(&pieces)?;
+            Ok(json!(crate::pieces::times(&logp, frames, pieces.len(), 0, &ids(&pieces, "tokens")?)))
+        })(),
+        // The pieces as read ({"start", "keepFrom", "keepTo", "tokens", "times"}), tokens given as text.
+        "stitch" => (|| {
+            let reads: Vec<crate::pieces::Read> =
+                serde_json::from_value(request.get("reads").cloned().unwrap_or_default()).map_err(|e| format!("\"reads\": {e}"))?;
+            Ok(json!(crate::pieces::stitch(&reads)))
+        })(),
         "hotwordSpellings" => (|| {
             let pieces = strings("pieces")?;
             let word = request.get("word").and_then(Value::as_str).ok_or("missing \"word\"")?;
@@ -267,15 +362,9 @@ fn hotword_op(op: &str, request: &Value) -> Option<Result<Value, String>> {
         })(),
         "hotwordDecode" => (|| {
             let pieces = strings("pieces")?;
-            let frames: Vec<std::collections::HashMap<String, f32>> =
-                serde_json::from_value(request.get("frames").cloned().unwrap_or_default()).map_err(|e| format!("\"frames\": {e}"))?;
-            let rest = request.get("rest").and_then(Value::as_f64).unwrap_or(-30.0) as f32;
-            let mut logp = Vec::with_capacity(frames.len() * pieces.len());
-            for frame in &frames {
-                logp.extend(pieces.iter().map(|p| frame.get(p).copied().unwrap_or(rest)));
-            }
+            let (logp, frames) = scores(&pieces)?;
             let decoder = crate::hotwords::Decoder::new(&strings("words")?, &pieces);
-            let tokens = decoder.decode(&logp, frames.len(), pieces.len(), 0);
+            let tokens = decoder.decode(&logp, frames, pieces.len(), 0);
             Ok(json!(tokens.map(|t| t.iter().map(|&i| pieces[i].as_str()).collect::<Vec<_>>().join("|"))))
         })(),
         _ => return None,

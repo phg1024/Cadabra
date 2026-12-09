@@ -2682,6 +2682,441 @@
   "note": "no spelling"
  },
  {
+  "op": "audioPieces",
+  "audio": [
+   [
+    5,
+    0.5
+   ]
+  ],
+  "expect": [
+   {
+    "start": 0,
+    "end": 80000,
+    "keepFrom": 0.0,
+    "keepTo": null
+   }
+  ],
+  "note": "a short recording is one piece, read whole"
+ },
+ {
+  "op": "audioPieces",
+  "audio": [
+   [
+    9,
+    0.5
+   ],
+   [
+    0.5,
+    0.0
+   ],
+   [
+    10.5,
+    0.5
+   ]
+  ],
+  "expect": [
+   {
+    "start": 0,
+    "end": 144800,
+    "keepFrom": 0.0,
+    "keepTo": 8.05
+   },
+   {
+    "start": 96800,
+    "end": 192800,
+    "keepFrom": 2.0,
+    "keepTo": 4.0
+   },
+   {
+    "start": 144800,
+    "end": 320000,
+    "keepFrom": 1.0,
+    "keepTo": null
+   }
+  ],
+  "note": "cut in the pause at 9.05 s: the two pieces as they are, and the cut read on its own 3 s each side; each piece keeps its words up to 1 s from the cut, the window the ones within 1 s of it"
+ },
+ {
+  "op": "ctcAlign",
+  "pieces": [
+   "_",
+   "a",
+   "b"
+  ],
+  "frames": [
+   {
+    "_": -0.1
+   },
+   {
+    "a": -0.1
+   },
+   {
+    "a": -0.1
+   },
+   {
+    "_": -0.1
+   },
+   {
+    "b": -0.1
+   },
+   {
+    "_": -0.1
+   }
+  ],
+  "rest": -5,
+  "tokens": [
+   "a",
+   "b"
+  ],
+  "expect": [
+   1,
+   4
+  ],
+  "note": "the first frame of each token on the most likely path"
+ },
+ {
+  "op": "ctcAlign",
+  "pieces": [
+   "_",
+   "a",
+   "b"
+  ],
+  "frames": [
+   {
+    "_": -0.1
+   },
+   {
+    "a": -0.1
+   },
+   {
+    "_": -0.1
+   },
+   {
+    "a": -0.1
+   }
+  ],
+  "rest": -5,
+  "tokens": [
+   "a",
+   "a"
+  ],
+  "expect": [
+   1,
+   3
+  ],
+  "note": "the same token twice needs a blank between"
+ },
+ {
+  "op": "ctcTimes",
+  "pieces": [
+   "_",
+   "a",
+   "b"
+  ],
+  "frames": [
+   {
+    "_": -0.1
+   },
+   {
+    "a": -0.1
+   },
+   {
+    "a": -0.1
+   },
+   {
+    "_": -0.1
+   },
+   {
+    "b": -0.1
+   },
+   {
+    "_": -0.1
+   }
+  ],
+  "rest": -5,
+  "tokens": [
+   "a",
+   "b"
+  ],
+  "expect": [
+   0.06,
+   0.24
+  ],
+  "note": "seconds into the piece: SenseVoice's frames are 0.06 s"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "tokens": [
+     1,
+     2
+    ],
+    "times": [
+     0.5,
+     1.0
+    ]
+   }
+  ],
+  "expect": [
+   1,
+   2
+  ],
+  "note": "one piece: all of it"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "keepTo": 9.0,
+    "tokens": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "times": [
+     8.0,
+     8.5,
+     8.98,
+     9.5
+    ]
+   },
+   {
+    "start": 120000,
+    "keepFrom": 1.5,
+    "tokens": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "times": [
+     1.0,
+     1.52,
+     2.0,
+     3.0
+    ]
+   }
+  ],
+  "expect": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "note": "token 3 is just before the cut in the first piece and just after it in the second: switch at the token both heard, not at the cut (it would be kept twice)"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "keepTo": 9.0,
+    "tokens": [
+     6,
+     7,
+     8
+    ],
+    "times": [
+     8.4,
+     9.02,
+     9.6
+    ]
+   },
+   {
+    "start": 120000,
+    "keepFrom": 1.5,
+    "tokens": [
+     6,
+     7,
+     8,
+     9
+    ],
+    "times": [
+     0.9,
+     1.47,
+     2.1,
+     3.0
+    ]
+   }
+  ],
+  "expect": [
+   6,
+   7,
+   8,
+   9
+  ],
+  "note": "token 7 is just after the cut in the first piece and just before it in the second: cutting both there would drop it"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "keepTo": 9.0,
+    "tokens": [
+     1,
+     2,
+     5
+    ],
+    "times": [
+     8.0,
+     8.9,
+     9.4
+    ]
+   },
+   {
+    "start": 120000,
+    "keepFrom": 1.5,
+    "tokens": [
+     3,
+     4
+    ],
+    "times": [
+     1.6,
+     2.5
+    ]
+   }
+  ],
+  "expect": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "note": "nothing heard alike by both: each keeps its side of the cut"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "keepTo": 9.0,
+    "tokens": [
+     1,
+     2,
+     3
+    ],
+    "times": [
+     1.0,
+     5.0,
+     9.4
+    ]
+   },
+   {
+    "start": 120000,
+    "keepFrom": 1.5,
+    "keepTo": 10.5,
+    "tokens": [
+     3,
+     4,
+     5
+    ],
+    "times": [
+     1.9,
+     5.0,
+     10.6
+    ]
+   },
+   {
+    "start": 264000,
+    "keepFrom": 1.5,
+    "tokens": [
+     5,
+     6
+    ],
+    "times": [
+     1.6,
+     3.0
+    ]
+   }
+  ],
+  "expect": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "note": "three pieces, each switch at its own shared token"
+ },
+ {
+  "op": "stitch",
+  "reads": [
+   {
+    "start": 0,
+    "keepFrom": 0,
+    "keepTo": 7.0,
+    "tokens": [
+     1,
+     2,
+     3,
+     9
+    ],
+    "times": [
+     6.0,
+     6.5,
+     7.5,
+     7.9
+    ]
+   },
+   {
+    "start": 80000,
+    "keepFrom": 2.0,
+    "keepTo": 4.0,
+    "tokens": [
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "times": [
+     1.5,
+     2.5,
+     3.0,
+     3.5,
+     4.5
+    ]
+   },
+   {
+    "start": 128000,
+    "keepFrom": 1.0,
+    "tokens": [
+     5,
+     6,
+     7
+    ],
+    "times": [
+     0.6,
+     1.5,
+     2.0
+    ]
+   }
+  ],
+  "expect": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "note": "a piece, the window around its cut at 8 s, the next piece: the first piece lost the word cut in half (4) and ended with a full stop (9) where its audio ended; the window, which heard across the cut, puts the word back and has no stop"
+ },
+ {
   "op": "hotwordDecode",
   "words": [
    "push"

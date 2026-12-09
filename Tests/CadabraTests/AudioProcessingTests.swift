@@ -53,16 +53,26 @@ struct PieceTests {
             let quiet = (8.8..<9.2).contains(t) || (18.8..<19.2).contains(t)
             return quiet ? 0 : Float(sin(Double(i) * 0.05)) * 0.3
         }
-        let pieces = ASREngine.pieces(samples.count) { samples[$0] }
+        let reads = ASREngine.pieces(samples)
+        // piece, window around the cut at 9 s, piece, window around the cut at 19 s, piece
+        #expect(reads.count == 5)
+        let pieces = ASREngine.wholePieces(reads).map { reads[$0] }
         #expect(pieces.count == 3)
-        #expect(pieces.allSatisfy { $0.count <= Int(ASREngine.maxPiece) * rate })
-        #expect(abs(Double(pieces[0].upperBound) / Double(rate) - 9) < 0.25)
-        #expect(abs(Double(pieces[1].upperBound) / Double(rate) - 19) < 0.25)
-        #expect(pieces.last?.upperBound == samples.count)
+        #expect(pieces.allSatisfy { $0.read.count <= 12 * rate })
+        #expect(abs(Double(pieces[0].read.upperBound) / Double(rate) - 9) < 0.25)
+        #expect(abs(Double(pieces[1].read.upperBound) / Double(rate) - 19) < 0.25)
+        #expect(pieces.last?.read.upperBound == samples.count)
+        #expect(pieces.last?.keepTo == .infinity)
+        for (k, i) in [1, 3].enumerated() {
+            let window = reads[i], cut = pieces[k].read.upperBound
+            #expect(window.read == cut - 3 * rate..<cut + 3 * rate)
+            #expect(window.keepFrom == 2 && window.keepTo == 4)
+        }
     }
 
     @Test func shortAudioIsOnePiece() {
-        #expect(ASREngine.pieces(5 * ASREngine.sampleRate) { _ in 0.1 }.count == 1)
+        let reads = ASREngine.pieces([Float](repeating: 0.1, count: 5 * ASREngine.sampleRate))
+        #expect(reads == [ASREngine.Piece(read: 0..<5 * ASREngine.sampleRate, keepFrom: 0, keepTo: .infinity)])
     }
 
     @Test func joinsPiecesLikeText() {

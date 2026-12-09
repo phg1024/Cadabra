@@ -46,7 +46,6 @@ public class TextCasesTests
         Assert.Equal(new FocusContext("👍", "ok"), FocusContext.Around("👍ok", 2));
         Assert.Null(new FocusContext("abc", "").Without("abc"));
         Assert.Equal("an object here", RepeatedEnding.Fix("an objectject here"));
-        Assert.Equal("hello world", AsrEngine.Join("hello", "world"));
     }
 }
 
@@ -62,23 +61,27 @@ public class AsrPiecesTests
             bool quiet = (t >= 8.8 && t < 9.2) || (t >= 18.8 && t < 19.2);
             return quiet ? 0f : (float)Math.Sin(i * 0.05) * 0.3f;
         }).ToArray();
-        var pieces = AsrEngine.Pieces(samples.Length, i => samples[i]);
+        var reads = AsrEngine.Pieces(samples);
+        // piece, window around the cut at 9 s, piece, window around the cut at 19 s, piece
+        Assert.Equal(5, reads.Count);
+        var pieces = AsrEngine.WholePieces(reads).Select(i => reads[i]).ToList();
         Assert.Equal(3, pieces.Count);
+        Assert.All(pieces, p => Assert.True(p.End - p.Start <= 12 * rate));
         Assert.InRange(pieces[0].End / (double)rate, 8.8, 9.2);
         Assert.InRange(pieces[1].End / (double)rate, 18.8, 19.2);
         Assert.Equal(samples.Length, pieces[^1].End);
+        Assert.Null(pieces[^1].KeepTo);
+        foreach (var (k, i) in new[] { (0, 1), (1, 3) })
+        {
+            int cut = pieces[k].End;
+            Assert.Equal(new AsrEngine.Piece(cut - 3 * rate, cut + 3 * rate, 2, 4), reads[i]);
+        }
     }
-
-    [Fact] public void ShortAudioIsOnePiece() => Assert.Single(AsrEngine.Pieces(5 * AsrEngine.SampleRate, _ => 0.1f));
 
     [Fact]
-    public void JoinsChineseDirectlyAndEnglishWithASpace()
-    {
-        Assert.Equal("你好世界", AsrEngine.Join("你好", "世界"));
-        Assert.Equal("hello world", AsrEngine.Join("hello", "world"));
-        Assert.Equal("done. next", AsrEngine.Join("done.", "next"));
-        Assert.Equal("好的OK", AsrEngine.Join("好的", "OK"));
-    }
+    public void ShortAudioIsOnePiece() =>
+        Assert.Equal(new AsrEngine.Piece(0, 5 * AsrEngine.SampleRate, 0, null),
+            Assert.Single(AsrEngine.Pieces(Enumerable.Repeat(0.1f, 5 * AsrEngine.SampleRate).ToArray())));
 
     [Fact] public void CleanDropsTags() => Assert.Equal("你好", AsrEngine.Clean("<|zh|><|NEUTRAL|><|Speech|>你好 "));
 }

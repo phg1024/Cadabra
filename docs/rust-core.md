@@ -81,6 +81,13 @@ second at most.
       the model's pieces as JSON), then each recording's whole score table goes in as floats
       (`cadabra_hotwords_decode`) and the token ids come back as JSON, or null to decode greedily. Same answers as
       the Swift version on 400 random score tables and 120 of the user's recordings, and as fast.
+   5. Long recordings (`core/src/pieces.rs`): where to cut audio longer than 12 s (`cadabra_pieces`, the same
+      quietest-moment rule both apps had) and, new, a 6 s window read around each cut, because a piece read on
+      its own lost the syllables cut in half and ended with a full stop the speaker never made. Each read's tokens
+      are placed in time by CTC alignment (`cadabra_ctc_times`), and the `stitch` op puts the reads together at a
+      token two of them heard at the same moment. On 123 of the user's recordings over 12.5 s this found most of
+      the lost words and dropped the stray stops; reading every piece with 1.5 s of context instead made the
+      middles of the pieces worse.
 
 Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
 removed.

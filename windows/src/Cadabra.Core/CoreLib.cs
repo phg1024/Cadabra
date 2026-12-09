@@ -30,6 +30,20 @@ internal static class CoreLib
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     internal static extern unsafe IntPtr cadabra_hotwords_decode(IntPtr hotwords, float* logp, nuint frames, nuint vocabulary, nuint blank);
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern unsafe IntPtr cadabra_pieces(float* samples, nuint count);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern unsafe IntPtr cadabra_ctc_times(float* logp, nuint frames, nuint vocabulary, nuint blank, nuint* tokens, nuint count);
+
+    /// <summary>A function of the core that answers a JSON value (or null) as text: that value, parsed.</summary>
+    internal static JsonNode? Answer(IntPtr answer)
+    {
+        if (answer == IntPtr.Zero) return null;
+        try { return JsonNode.Parse(Marshal.PtrToStringUTF8(answer) ?? "null"); }
+        catch (JsonException) { return null; }
+        finally { cadabra_free_string(answer); }
+    }
+
     public static string Version => Marshal.PtrToStringUTF8(cadabra_core_version()) ?? "?";
 
     internal static void FreeString(IntPtr s) => cadabra_free_string(s);

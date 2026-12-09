@@ -8,5 +8,6 @@ pub mod keys;
 pub mod corrector;
 pub mod hotwords;
 pub mod learned;
+pub mod pieces;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -50,6 +50,14 @@ void cadabra_hotwords_free(CadabraHotwords *hotwords);
 bool cadabra_hotwords_is_empty(const CadabraHotwords *hotwords);
 char *cadabra_hotwords_decode(const CadabraHotwords *hotwords, const float *logp, size_t frames, size_t vocabulary, size_t blank);
 
+/* A long recording, read in pieces and once more around each cut (core/src/pieces.rs). pieces: for count samples
+ * at 16 kHz, [{"start", "end", "keepFrom", "keepTo"}], the pieces with the window around each cut between them:
+ * read samples start..end; its own words are from keepFrom to keepTo seconds into them (null: to the end). ctc_times: when each of the tokens decoded from logp is said, seconds
+ * into the piece (JSON list, or null). Then cadabra_text {"op": "stitch", "reads": [each piece as cadabra_pieces gave
+ * it, plus "tokens" and "times"]} answers the whole recording's token ids. */
+char *cadabra_pieces(const float *samples, size_t count);
+char *cadabra_ctc_times(const float *logp, size_t frames, size_t vocabulary, size_t blank, const size_t *tokens, size_t count);
+
 #ifdef __cplusplus
 }
 #endif

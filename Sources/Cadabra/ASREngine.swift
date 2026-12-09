@@ -1,4 +1,5 @@
 import AppKit
+import CCadabraCore
 import CSherpaOnnx
 import Foundation
 
@@ -82,51 +83,73 @@ final class ASREngine: @unchecked Sendable {
         }
     }
 
-    /// SenseVoice reads a sentence or two at a time: given a long recording in one go it drops whole
-    /// stretches (30 s of speech came back as four words). So longer audio is cut at its quietest moments
-    /// into pieces of at most `maxPiece` seconds, read one by one and joined. Each cut depends only on the
-    /// audio before it, so while a recording grows, the pieces already cut (and their words) stay put.
-    static let maxPiece: Double = 12
-    static let minPiece: Double = 6
-
+    /// SenseVoice reads a sentence or two at a time, so a long recording is read in pieces, and each cut once more
+    /// on its own, so the words across it are heard whole (core/src/pieces.rs).
     private func decode(_ samples: [Float], hotwords: [String]) throws -> Transcript {
-        let pieces = Self.pieces(samples.count) { samples[$0] }
+        let pieces = Self.pieces(samples)
         guard pieces.count > 1 else { return try decodePiece(samples, hotwords: hotwords) }
         let start = Date()
         var text = ""
-        for piece in pieces {
-            let part = try decodePiece(Array(samples[piece]), hotwords: hotwords).text
-            text = Self.join(text, part)
+        if let net {
+            var reads: [[String: Any]] = []
+            for piece in pieces {
+                let (scores, tokens) = try self.tokens(Array(samples[piece.read]), with: net, hotwords: hotwords)
+                var read: [String: Any] = ["start": piece.read.lowerBound, "keepFrom": piece.keepFrom, "tokens": tokens]
+                if piece.keepTo.isFinite { read["keepTo"] = piece.keepTo }
+                if let times = Self.times(tokens, of: scores) { read["times"] = times }
+                reads.append(read)
+            }
+            let tokens = Core.text(["op": "stitch", "reads": reads]) as? [Int]
+                ?? Self.wholePieces(pieces).flatMap { reads[$0]["tokens"] as? [Int] ?? [] }
+            text = Self.clean(net.text(tokens))
+        } else {
+            // sherpa-onnx gives no scores to place the words by: each piece on its own, as text, without the cuts.
+            for i in Self.wholePieces(pieces) { text = Self.join(text, try decodePiece(Array(samples[pieces[i].read]), hotwords: hotwords).text) }
         }
         return Transcript(text: text, duration: Double(samples.count) / Double(Self.sampleRate),
                           latency: Date().timeIntervalSince(start))
     }
 
-    /// Where to cut `count` samples: at the quietest 20 ms (smoothed over 100 ms) between `minPiece` and
-    /// `maxPiece` seconds into what is left, again and again.
-    static func pieces(_ count: Int, sample: (Int) -> Float) -> [Range<Int>] {
-        let rate = Double(sampleRate), frame = sampleRate / 50
-        let maxLength = Int(maxPiece * rate), minLength = Int(minPiece * rate)
-        var ranges: [Range<Int>] = []
-        var start = 0
-        while count - start > maxLength {
-            var best = start + maxLength, bestEnergy = Float.infinity
-            var at = start + minLength
-            while at + frame * 5 <= start + maxLength {
-                var energy: Float = 0
-                for i in stride(from: at, to: at + frame * 5, by: 4) { let v = sample(i); energy += v * v }
-                if energy < bestEnergy { bestEnergy = energy; best = at + frame * 5 / 2 }
-                at += frame
-            }
-            ranges.append(start..<best)
-            start = best
-        }
-        ranges.append(start..<count)
-        return ranges
+    /// One piece of a long recording: the samples to read, and from when to when (seconds into them) its own words are.
+    struct Piece: Equatable {
+        let read: Range<Int>
+        let keepFrom: Double
+        let keepTo: Double   // .infinity: to the end
     }
 
-    /// Two pieces' text: a space between them only where English goes on (a Latin letter or digit after a
-    /// Latin letter, digit or ASCII punctuation); Chinese and the like join directly.
+    /// Which of `pieces` are the recording's pieces, not the windows around the cuts (which come between them).
+    static func wholePieces(_ pieces: [Piece]) -> StrideTo<Int> { stride(from: 0, to: pieces.count, by: 2) }
+
+    /// What the core reads of `samples`: the pieces it cuts them into (at quiet moments, at most 12 s each) and,
+    /// between each two, the window around their cut.
+    static func pieces(_ samples: [Float]) -> [Piece] {
+        let answer = samples.withUnsafeBufferPointer { cadabra_pieces($0.baseAddress, $0.count) }
+        defer { cadabra_free_string(answer) }
+        guard let answer,
+              let list = try? JSONSerialization.jsonObject(with: Data(String(cString: answer).utf8)) as? [[String: Any]],
+              !list.isEmpty else { return [Piece(read: 0..<samples.count, keepFrom: 0, keepTo: .infinity)] }
+        return list.map {
+            Piece(read: ($0["start"] as? Int ?? 0)..<($0["end"] as? Int ?? samples.count),
+                  keepFrom: $0["keepFrom"] as? Double ?? 0, keepTo: $0["keepTo"] as? Double ?? .infinity)
+        }
+    }
+
+    /// When each of `tokens` decoded from `scores` is said, in seconds into the piece (nil if they can't be placed).
+    static func times(_ tokens: [Int], of scores: SenseVoiceNet.Scores) -> [Double]? {
+        guard scores.logp.count >= scores.frames * scores.vocabulary else { return nil }
+        let ids = tokens.map { UInt($0) }
+        let answer = scores.logp.withUnsafeBufferPointer { logp in
+            ids.withUnsafeBufferPointer {
+                cadabra_ctc_times(logp.baseAddress, scores.frames, scores.vocabulary, SenseVoiceNet.blank, $0.baseAddress, $0.count)
+            }
+        }
+        defer { cadabra_free_string(answer) }
+        guard let answer else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(String(cString: answer).utf8)) as? [Double]
+    }
+
+    /// Two pieces' text (sherpa-onnx only): a space between them only where English goes on; a piece's closing 。
+    /// (the audio ended there, the sentence most often didn't) becomes a comma.
     static func join(_ a: String, _ b: String) -> String {
         Core.text(["op": "join", "a": a, "b": b]) as? String ?? a + b
     }
@@ -151,12 +174,17 @@ final class ASREngine: @unchecked Sendable {
                           latency: Date().timeIntervalSince(start))
     }
 
-    private func decode(_ samples: [Float], with net: SenseVoiceNet, hotwords: [String]) throws -> Transcript {
-        let start = Date()
+    /// The model's scores for `samples` and the tokens they spell: with the hotwords where they win, else greedily.
+    private func tokens(_ samples: [Float], with net: SenseVoiceNet, hotwords: [String]) throws -> (SenseVoiceNet.Scores, [Int]) {
         let scores = try net.scores(samples, language: language.rawValue)
         let words = hotwords.filter(HotwordDecoder.usable)
         if decoder?.words != words { decoder = (words, HotwordDecoder(words: words, pieces: net.pieces)) }
-        let tokens = decoder?.decoder.decode(scores) ?? SenseVoiceNet.greedy(scores)
+        return (scores, decoder?.decoder.decode(scores) ?? SenseVoiceNet.greedy(scores))
+    }
+
+    private func decode(_ samples: [Float], with net: SenseVoiceNet, hotwords: [String]) throws -> Transcript {
+        let start = Date()
+        let (_, tokens) = try self.tokens(samples, with: net, hotwords: hotwords)
         return Transcript(text: Self.clean(net.text(tokens)),
                           duration: Double(samples.count) / Double(Self.sampleRate),
                           latency: Date().timeIntervalSince(start))
