@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Runtime.InteropServices;
 
 namespace Cadabra.App;
@@ -174,13 +173,8 @@ internal sealed class Hud : Form
     {
         var text = dark ? Color.White : Look.Ink;
         var notice = dark ? Look.NoticeDark : Look.NoticeLight;
-        // Chinese, Japanese and Korean in a font made for them: GDI+'s fallback mixed glyphs of two fonts.
-        string family = Look.FamilyFor(state.Mode == Mode.Recording ? state.Live + state.Hint : state.Text + S.T("已输入", "Done"));
-        using var font = new Font(family, 13 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var strong = new Font(family, 13 * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var small = new Font(family, 12 * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var measure = Graphics.FromHwnd(IntPtr.Zero);
-        float Width(string s, Font f) => s.Length == 0 ? 0 : measure.MeasureString(s, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+        // Text sizes in pixels: regular, the strong one of the other states, the hint (HudText draws them).
+        float font = 13 * scale, small = 12 * scale;
 
         // The content, left to right, and how wide it is.
         float gap = 12 * scale, content;
@@ -190,17 +184,17 @@ internal sealed class Hud : Form
         {
             case Mode.Recording:
                 time = $"{(int)state.Elapsed.TotalMinutes}:{state.Elapsed.Seconds:00}";
-                timeWidth = Math.Max(34 * scale, Width(time, font));
-                shown = state.Live.Length > 0 ? Tail(state.Live, 330 * scale, s => Width(s, font)) : state.Hint;
-                content = 14 * scale + gap + 120 * scale + gap + timeWidth + (shown.Length > 0 ? gap + Width(shown, state.Live.Length > 0 ? font : small) : 0);
+                timeWidth = Math.Max(34 * scale, HudText.Width(time, font));
+                shown = state.Live.Length > 0 ? Tail(state.Live, 330 * scale, s => HudText.Width(s, font)) : state.Hint;
+                content = 14 * scale + gap + 120 * scale + gap + timeWidth + (shown.Length > 0 ? gap + HudText.Width(shown, state.Live.Length > 0 ? font : small) : 0);
                 break;
             case Mode.Done:
                 shown = state.Pasted ? S.T("已输入", "Done") : S.T("已复制，Ctrl+V 粘贴", "Copied. Press Ctrl+V to paste");
-                content = 26 * scale + Width(shown, strong);
+                content = 26 * scale + HudText.Width(shown, font, strong: true);
                 break;
             default:
-                shown = Tail(state.Text, 420 * scale, s => Width(s, strong));
-                content = 28 * scale + Width(shown, strong);
+                shown = Tail(state.Text, 420 * scale, s => HudText.Width(s, font, strong: true));
+                content = 28 * scale + HudText.Width(shown, font, strong: true);
                 break;
         }
         float barWidth = Math.Max(120 * scale, content + 2 * Inset * scale), barHeight = BarHeight * scale, room = Room * scale;
@@ -208,7 +202,6 @@ internal sealed class Hud : Form
         using var g = Graphics.FromImage(bitmap);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.Clear(Color.Transparent);
 
         var bar = new RectangleF(room, room - 2 * scale, barWidth, barHeight);
@@ -240,9 +233,7 @@ internal sealed class Hud : Form
         }
 
         float x = bar.Left + Inset * scale, mid = bar.Top + bar.Height / 2;
-        using var ink = new SolidBrush(text);
-        void Draw(string s, Font f, Brush b, float left) =>
-            g.DrawString(s, f, b, left, mid - f.GetHeight(g) / 2, StringFormat.GenericTypographic);
+        void Draw(string s, float size, bool strong, Color color, float left) => HudText.Draw(g, s, size, strong, color, left, mid);
 
         switch (state.Mode)
         {
@@ -264,17 +255,13 @@ internal sealed class Hud : Form
                     g.FillPath(brush, path);
                 }
                 x += 120 * scale + gap;
-                Draw(time, font, ink, x);
+                Draw(time, font, false, text, x);
                 x += timeWidth;
                 if (shown.Length > 0)
                 {
                     x += gap;
-                    if (state.Live.Length > 0) Draw(shown, font, ink, x);
-                    else
-                    {
-                        using var dim = new SolidBrush(Color.FromArgb(150, text));
-                        Draw(shown, small, dim, x);
-                    }
+                    if (state.Live.Length > 0) Draw(shown, font, false, text, x);
+                    else Draw(shown, small, false, Color.FromArgb(150, text), x);
                 }
                 break;
             }
@@ -285,7 +272,7 @@ internal sealed class Hud : Form
                 using (var track = new Pen(Color.FromArgb(50, text), 2 * scale)) g.DrawEllipse(track, box);
                 using (var arc = new Pen(text, 2 * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawArc(arc, box, state.Tick * 30 % 360, 100);
-                Draw(shown, strong, ink, x + 28 * scale);
+                Draw(shown, font, true, text, x + 28 * scale);
                 break;
             }
             case Mode.Done:
@@ -299,7 +286,7 @@ internal sealed class Hud : Form
                     else
                         g.DrawRectangle(white, x + 6 * scale, mid - 4.5f * scale, 6 * scale, 9 * scale);
                 }
-                Draw(shown, strong, ink, x + 26 * scale);
+                Draw(shown, font, true, text, x + 26 * scale);
                 break;
             }
             case Mode.Message:
@@ -311,8 +298,7 @@ internal sealed class Hud : Form
                     g.DrawLine(white, x + 9 * scale, mid - 4.5f * scale, x + 9 * scale, mid + 1 * scale);
                     g.DrawLine(white, x + 9 * scale, mid + 4.4f * scale, x + 9 * scale, mid + 4.6f * scale);
                 }
-                using var orange = new SolidBrush(notice);
-                Draw(shown, strong, orange, x + 28 * scale);
+                Draw(shown, font, true, notice, x + 28 * scale);
                 break;
             }
         }

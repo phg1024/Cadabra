@@ -85,3 +85,32 @@ public class AsrPiecesTests
 
     [Fact] public void CleanDropsTags() => Assert.Equal("你好", AsrEngine.Clean("<|zh|><|NEUTRAL|><|Speech|>你好 "));
 }
+
+public class FontRunsTests
+{
+    static string Runs(string text) =>
+        string.Join("|", FontRuns.Split(text).Select(r => (r.Cjk ? "C:" : "L:") + text.Substring(r.Start, r.Length)));
+
+    [Fact]
+    public void ChineseAndEnglishEachGetTheirOwnFont() =>
+        Assert.Equal("C:记得把代码 |L:push |C:到 |L:GitHub|C:，然后跑 |L:CI 1.5.18", Runs("记得把代码 push 到 GitHub，然后跑 CI 1.5.18"));
+
+    [Fact]
+    public void TheTimerStaysInTheUiFont() => Assert.Equal("L:0:07", Runs("0:07"));
+
+    [Fact]
+    public void FullWidthPunctuationKanaHangulAndRareHanAreCjk()
+    {
+        Assert.Equal("C:好！（对）", Runs("好！（对）"));
+        Assert.Equal("C:かな한글", Runs("かな한글"));
+        Assert.Equal("L:a|C:𠀋|L:b", Runs("a𠀋b"));   // a Han character outside the BMP: one run of two code units
+        Assert.Equal(new FontRuns.Run(1, 2, true), FontRuns.Split("a𠀋b")[1]);
+    }
+
+    [Fact]
+    public void LeadingSpaceAndEmptyText()
+    {
+        Assert.Empty(FontRuns.Split(""));
+        Assert.Equal("L: |C:好的", Runs(" 好的"));   // nothing before the space to go with
+    }
+}

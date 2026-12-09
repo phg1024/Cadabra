@@ -880,6 +880,7 @@ internal static class Snapshots
         {
             ("recording", new(Hud.Mode.Recording, Levels: levels, Elapsed: TimeSpan.FromSeconds(4), Hint: S.T("松开结束 · Esc 取消", "Release to finish · Esc cancels"))),
             ("live", new(Hud.Mode.Recording, Levels: levels, Elapsed: TimeSpan.FromSeconds(7), Live: S.T("明天下午三点开会，记得带电脑", "Let's ship the beta on Friday and collect"))),
+            ("live-mixed", new(Hud.Mode.Recording, Levels: levels, Elapsed: TimeSpan.FromSeconds(9), Live: "记得把代码 push 到 GitHub，然后跑 CI 1.5.18")),
             ("transcribing", new(Hud.Mode.Transcribing, S.T("识别中…", "Transcribing…"), Tick: 5)),
             ("done", new(Hud.Mode.Done)),
             ("message", new(Hud.Mode.Message, S.T("没有听到声音", "Didn’t hear anything"))),
