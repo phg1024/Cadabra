@@ -101,7 +101,7 @@ final class EditWatcher {
     private func stringValue(of element: AXUIElement) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success else { return nil }
-        return value as? String
+        return (value as? String).map(TextInjector.withoutCellPadding)
     }
 
     private func selectedRange(of element: AXUIElement) -> CFRange? {

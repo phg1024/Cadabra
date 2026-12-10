@@ -44,6 +44,21 @@ struct RemotePasteTests {
         #expect(!wants(local, trusted: false))
     }
 
+    /// A terminal is a screen the shell or tmux redraws (iTerm2 even pads each wide character with a NUL), so the
+    /// draft can't be found before the caret again: the words show in the bar and go in once, at the end.
+    @Test func noLiveTypingIntoATerminal() {
+        #expect(TextInjector.isTerminal("com.googlecode.iterm2"))
+        #expect(TextInjector.isTerminal("com.apple.Terminal"))
+        #expect(!TextInjector.isTerminal("com.apple.TextEdit"))
+        #expect(!TextInjector.isTerminal(nil))
+        let terminal = TextInjector.Target(pid: 1, element: nil, terminal: true)
+        #expect(!AppModel.wantsLiveTyping(livePreview: .field, autoPaste: true, mode: .dictate, target: terminal, trusted: true))
+    }
+
+    @Test func aTerminalsCellPaddingIsNotText() {
+        #expect(TextInjector.withoutCellPadding("$ 我\0们\0 ok") == "$ 我们 ok")
+    }
+
     /// For a remote viewer the text stays on the clipboard (the other computer pastes from its own, and nothing here
     /// can tell whether it arrived), and it may leave this Mac.
     @Test func theTextStaysOnTheClipboard() async {

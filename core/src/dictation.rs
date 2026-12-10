@@ -295,10 +295,10 @@ pub fn shows(field: &Field, typed: &str) -> bool {
 }
 
 /// Whether the text before the caret ends in `typed`, as a field shows it: web fields turn spaces at the ends
-/// into no-break spaces, and lines may end in \r\n or \r.
+/// into no-break spaces, lines may end in \r\n or \r, and a terminal pads each wide character with a NUL.
 pub fn ends_with_typed(before: &str, typed: &str) -> bool {
     fn plain(s: &str) -> String {
-        s.replace('\u{00A0}', " ").replace("\r\n", "\n").replace('\r', "\n")
+        crate::text::without_cell_padding(s).replace('\u{00A0}', " ").replace("\r\n", "\n").replace('\r', "\n")
     }
     plain(before).ends_with(&plain(typed))
 }

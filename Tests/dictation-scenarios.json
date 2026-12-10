@@ -226,6 +226,19 @@
         { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
         { "t": 5, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } }
       ]
+    },
+    {
+      "name": "A terminal pads each wide character with a NUL (iTerm2): the draft still shows before the caret",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
+        { "t": 1, "event": { "type": "preview", "id": 1, "text": "我们", "field": { "focus": "same", "before": "$ " } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "我们", "last": false } },
+        { "t": 2, "event": { "type": "preview", "id": 1, "text": "我们明天", "field": { "focus": "same", "before": "$ 我\u0000们\u0000" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "明天", "last": false } },
+        { "t": 3, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "我们明天" } },
+        { "t": 4, "event": { "type": "deliver", "id": 1, "text": "我们明天去。", "field": { "focus": "same", "before": "$ 我\u0000们\u0000明\u0000天\u0000" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "去。", "last": true } }
+      ]
     }
   ]
 }

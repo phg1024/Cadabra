@@ -17,12 +17,14 @@ enum TextInjector {
         let element: AXUIElement?
         /// An app showing another computer's screen (see `remoteViewers`).
         var remote = false
+        /// A terminal (iTerm2, Terminal, …): a screen a shell or tmux redraws, not a field (the core's `isTerminal`).
+        var terminal = false
 
         /// Nil when our own app is in front (the menu's button), where there is nothing to compare.
         @MainActor static func current() -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
             return Target(pid: app.processIdentifier, element: focusedElement(),
-                          remote: isRemoteViewer(app.bundleIdentifier))
+                          remote: isRemoteViewer(app.bundleIdentifier), terminal: isTerminal(app.bundleIdentifier))
         }
 
         /// Still in front, and (when the app tells) the same field.
@@ -86,6 +88,10 @@ enum TextInjector {
     static func isRemoteViewer(_ bundleIdentifier: String?) -> Bool {
         bundleIdentifier.map(remoteViewers.contains) ?? false
     }
+    static func isTerminal(_ bundleIdentifier: String?) -> Bool {
+        bundleIdentifier.map { Core.text(["op": "isTerminal", "app": $0]) as? Bool ?? false } ?? false
+    }
+
     /// How long a remote viewer gets to send the clipboard over before ⌘V.
     static let remoteClipboardDelay = 0.35
 
@@ -180,7 +186,12 @@ enum TextInjector {
     @MainActor
     static func landed(_ text: String) -> Bool? {
         guard let element = focusedElement(), let value = value(of: element) else { return nil }
-        return value.contains(text)
+        return withoutCellPadding(value).contains(text)
+    }
+
+    /// Without the NULs iTerm2 puts after each wide character ("我\0们\0" for 我们 on its screen).
+    static func withoutCellPadding(_ text: String) -> String {
+        text.replacingOccurrences(of: "\0", with: "")
     }
 
     static func value(of element: AXUIElement) -> String? {

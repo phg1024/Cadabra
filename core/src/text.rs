@@ -523,10 +523,39 @@ pub fn around(text: &str, caret: i64) -> (String, String) {
         }
     }
     let (before, after) = text.split_at(at);
-    let before_chars = chars(before);
+    let (before, after) = (without_cell_padding(before), without_cell_padding(after));
+    let before_chars = chars(&before);
     let before: String = before_chars[before_chars.len().saturating_sub(BEFORE_LIMIT)..].concat();
     let after: String = after.graphemes(true).take(AFTER_LIMIT).collect();
     (before.trim().to_string(), after.trim().to_string())
+}
+
+/// The text without the NULs a terminal puts in for the second cell of a wide character: iTerm2 reports
+/// "我们" on its screen as "我\0们\0".
+pub fn without_cell_padding(text: &str) -> String {
+    text.replace('\0', "")
+}
+
+// MARK: - Terminals
+
+/// Terminal apps, by macOS bundle id or Windows program name. What a terminal shows is a screen, not a field:
+/// a shell or tmux redraws it, wraps long lines with breaks of its own and draws borders around an input box,
+/// so the text before the caret can't be trusted to show what live typing put there.
+const TERMINALS: &[&str] = &[
+    // macOS
+    "com.googlecode.iterm2", "com.apple.terminal", "com.mitchellh.ghostty", "com.github.wez.wezterm",
+    "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "dev.warp.warp-stable", "co.zeit.hyper",
+    "org.tabby", "com.termius-dmg.mac",
+    // Windows
+    "windowsterminal", "openconsole", "conhost", "wezterm-gui", "alacritty", "mintty", "putty", "kitty",
+    "mobaxterm", "tabby", "hyper", "warp",
+];
+
+/// Whether `app` (a macOS bundle id, or a Windows program name with or without ".exe") is a terminal.
+pub fn is_terminal(app: &str) -> bool {
+    let app = app.trim().to_lowercase();
+    let app = app.strip_suffix(".exe").unwrap_or(&app);
+    TERMINALS.contains(&app)
 }
 
 /// The context without `typed` (text this dictation already put in the field) where it sits, just before

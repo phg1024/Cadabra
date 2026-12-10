@@ -114,3 +114,16 @@ public class FontRunsTests
         Assert.Equal("L: |C:好的", Runs(" 好的"));   // nothing before the space to go with
     }
 }
+
+/// <summary>Live typing stays out of terminals (the list is the shared core's; Tests/text-cases.json has more).</summary>
+public class TerminalTests
+{
+    [Fact]
+    public void KnowsTerminalsByProgramName()
+    {
+        Assert.True(Cadabra.Text.IsTerminal("WindowsTerminal"));
+        Assert.True(Cadabra.Text.IsTerminal("putty.exe"));
+        Assert.False(Cadabra.Text.IsTerminal("notepad"));
+        Assert.False(Cadabra.Text.IsTerminal(""));
+    }
+}

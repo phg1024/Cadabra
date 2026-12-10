@@ -320,10 +320,12 @@ final class AppModel: ObservableObject {
     /// Begins the recording (`keys` is already recording). The microphone is usually open since the press; false without permission.
     /// Whether a recording's words should go into the field as they come: live text in the field, pasting on, a
     /// dictation (not a rewrite or a question), a field to type into, Accessibility allowed, and not another
-    /// computer's screen (typed keys may not arrive as typed there, and its field can't be read).
+    /// computer's screen (typed keys may not arrive as typed there, and its field can't be read) or a terminal
+    /// (the shell or tmux redraws it, wrapping lines and drawing borders, so the draft can't be found again).
     nonisolated static func wantsLiveTyping(livePreview: LivePreview, autoPaste: Bool, mode: Mode,
                                             target: TextInjector.Target?, trusted: Bool) -> Bool {
-        livePreview == .field && autoPaste && mode == .dictate && target != nil && target?.remote != true && trusted
+        livePreview == .field && autoPaste && mode == .dictate && target != nil && target?.remote != true
+            && target?.terminal != true && trusted
     }
 
     private func start(mode: Mode) -> Bool {
@@ -684,8 +686,10 @@ final class AppModel: ObservableObject {
         if pasted {
             // The user's clipboard goes back once the text shows up in the field; if the field can be read
             // and the text isn't there, the paste didn't take and the dictation stays on the clipboard.
+            // A terminal's screen is no field: tmux and the like break a long line wherever the pane ends.
+            let readable = target?.terminal != true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                let landed = TextInjector.landed(text)
+                let landed = readable ? TextInjector.landed(text) : nil
                 ClipboardSwap.general.settle(restore: landed != false)
                 if landed == false, self?.isRecording == false { self?.hud.flash(.done(text, pasted: false)) }
             }

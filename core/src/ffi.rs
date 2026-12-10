@@ -414,6 +414,7 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
             json!(text::context_words(s("before")?, s("after")?, limit))
         }
         "hotwordUsable" => json!(text::hotword_usable(s("word")?)),
+        "isTerminal" => json!(text::is_terminal(s("app")?)),
         // Learned fixes: the app passes its list ("fixes": [{"id", "heard", "meant", "count", "lastSeen"}]).
         "learn" => {
             let weight = request.get("weight").and_then(Value::as_u64).unwrap_or(1) as u32;

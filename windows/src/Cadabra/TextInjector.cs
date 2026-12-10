@@ -7,7 +7,7 @@ namespace Cadabra.App;
 internal static class TextInjector
 {
     /// <summary>Where the text should go: the window that had focus when the user finished speaking.</summary>
-    public sealed record Target(IntPtr Window, Uia.Field? Field)
+    public sealed record Target(IntPtr Window, Uia.Field? Field, bool Terminal = false)
     {
         /// <summary>Null when Cadabra's own window is in front (Settings), where there is nothing to compare.</summary>
         public static Target? Current()
@@ -15,7 +15,13 @@ internal static class TextInjector
             var hwnd = Native.GetForegroundWindow();
             Native.GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == Environment.ProcessId) return null;
-            return new Target(hwnd, Uia.Focused());
+            return new Target(hwnd, Uia.Focused(), Cadabra.Text.IsTerminal(ProgramName(pid)));
+        }
+
+        static string ProgramName(uint pid)
+        {
+            try { return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
+            catch (Exception) { return ""; }
         }
 
         /// <summary>Still in front, and (when the app tells) the same field.</summary>

@@ -218,9 +218,11 @@ internal sealed class AppController : IDisposable
         EditWatcher.Shared.Finish();
         selection = mode == Mode.Rewrite ? TextInjector.Selection() : null;
         recordingStart = DateTime.UtcNow;
-        // Into the field only when nothing earlier is still on its way there (the core checks that).
+        // Into the field only when nothing earlier is still on its way there (the core checks that), and not into a
+        // terminal: the shell or tmux redraws it, wrapping lines and drawing borders, so the draft can't be found again.
         var target = TextInjector.Target.Current();
-        var (id, live) = dictations.Start(Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate && target != null);
+        var (id, live) = dictations.Start(Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate
+                                          && target is { Terminal: false });
         current = new Dictation(id, target) { Live = live, Drafted = live };
         open[id] = current;
         hud.LiveText = "";

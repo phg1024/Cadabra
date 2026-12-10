@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace Cadabra;
 
@@ -16,4 +17,11 @@ public static class Text
         while (e.MoveNext()) list.Add((string)e.Current);
         return list;
     }
+
+    /// <summary>
+    /// A terminal (Windows Terminal, the console, PuTTY, …) by its program name: a screen the shell or tmux redraws,
+    /// not a field, so live typing stays out of it. The list is the shared core's.
+    /// </summary>
+    public static bool IsTerminal(string program) =>
+        CoreLib.Text(new JsonObject { ["op"] = "isTerminal", ["app"] = program })?.GetValue<bool>() ?? false;
 }

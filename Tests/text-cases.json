@@ -3342,5 +3342,55 @@
   ],
   "expect": "mus|use|▁home|link|里",
   "note": "\"muse home link\" with HomeLink: running it on from \"use\" mustn't pay for losing the space"
+ },
+ {
+  "op": "around",
+  "text": "$ 推\u0000一\u0000下\u0000GitHub\n> 我\u0000们\u0000好",
+  "caret": 21,
+  "expect": {
+   "before": "$ 推一下GitHub\n> 我们",
+   "after": "好"
+  },
+  "note": "iTerm2 pads each wide character with a NUL; the caret counts them, the context leaves them out"
+ },
+ {
+  "op": "isTerminal",
+  "app": "com.googlecode.iterm2",
+  "expect": true
+ },
+ {
+  "op": "isTerminal",
+  "app": "com.apple.Terminal",
+  "expect": true
+ },
+ {
+  "op": "isTerminal",
+  "app": "com.mitchellh.ghostty",
+  "expect": true
+ },
+ {
+  "op": "isTerminal",
+  "app": "WindowsTerminal.exe",
+  "expect": true
+ },
+ {
+  "op": "isTerminal",
+  "app": "WindowsTerminal",
+  "expect": true
+ },
+ {
+  "op": "isTerminal",
+  "app": "com.apple.TextEdit",
+  "expect": false
+ },
+ {
+  "op": "isTerminal",
+  "app": "notepad.exe",
+  "expect": false
+ },
+ {
+  "op": "isTerminal",
+  "app": "",
+  "expect": false
  }
 ]
