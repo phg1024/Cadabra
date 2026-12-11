@@ -510,6 +510,8 @@ struct Pieces {
     words: Vec<String>,
     #[serde(default)]
     blank: usize,
+    #[serde(default)]
+    fixes: Vec<crate::learned::Fix>,
 }
 
 fn pieces_request(request: *const c_char) -> Option<Pieces> {
@@ -639,14 +641,17 @@ pub unsafe extern "C" fn cadabra_memory_apply(
 
 pub struct WordStudy(crate::memory::Study);
 
-/// A study of the saved recordings, for the periodic report: {"pieces": [...], "words": [...], "blank": 0}.
+/// A study of the saved recordings, for the periodic report: {"pieces": [...], "words": [...], "blank": 0, and the
+/// learned fixes the app applies to what it reads, "fixes": [...]}.
 ///
 /// # Safety
 /// `request` must be a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cadabra_study_new(request: *const c_char) -> *mut WordStudy {
     let Some(request) = pieces_request(request) else { return std::ptr::null_mut() };
-    Box::into_raw(Box::new(WordStudy(crate::memory::Study::new(&request.pieces, &request.words, request.blank))))
+    let mut study = crate::memory::Study::new(&request.pieces, &request.words, request.blank);
+    study.set_fixes(request.fixes);
+    Box::into_raw(Box::new(WordStudy(study)))
 }
 
 /// # Safety
@@ -659,7 +664,8 @@ pub unsafe extern "C" fn cadabra_study_free(study: *mut WordStudy) {
     }
 }
 
-/// One saved recording, oldest first: {"id", "reference" (the text the user ended up with), "edited"}, its scores
+/// One saved recording, oldest first: {"id", "reference" (the text the user ended up with), "edited", and "tokens",
+/// what the app reads there without the memory}, its scores
 /// (frames × vocabulary) and encoder output (frames × dim). Answers {} or {"error"}.
 ///
 /// # Safety
@@ -681,6 +687,9 @@ pub unsafe extern "C" fn cadabra_study_add(
         reference: String,
         #[serde(default)]
         edited: bool,
+        /// What the app reads there without the memory (with its hotwords); without: the model's best reading.
+        #[serde(default)]
+        tokens: Option<Vec<usize>>,
     }
     // SAFETY: valid or null, per the contract.
     let Some(study) = (unsafe { study.as_mut() }) else { return error("null study") };
@@ -692,7 +701,7 @@ pub unsafe extern "C" fn cadabra_study_add(
         unsafe { (std::slice::from_raw_parts(logp, frames * vocabulary), std::slice::from_raw_parts(enc, frames * dim)) };
     guarded(request, |text| {
         let s: Sample = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        study.0.add(&s.id, &s.reference, s.edited, logp, frames, vocabulary, enc, dim)?;
+        study.0.add(&s.id, &s.reference, s.edited, logp, frames, vocabulary, enc, dim, s.tokens.as_deref())?;
         Ok(json!({}))
     })
 }

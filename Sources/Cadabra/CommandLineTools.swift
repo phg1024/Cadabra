@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 /// Headless modes, used by build.sh and for testing without the menu bar:
-///   Cadabra --transcribe a.wav [b.wav ...] [--language zh] [--hotwords "push, commit"] [--correct]
-///                                      (CADABRA_ASR=sherpa: sherpa-onnx's decoding, to compare)
+///   Cadabra --transcribe a.wav [b.wav ...] [--language zh] [--hotwords "push, commit"] [--app-hotwords] [--correct]
+///                                      (CADABRA_ASR=sherpa: sherpa-onnx's decoding, to compare;
+///                                       CADABRA_WORD_MEMORY=<memory.bin>: with a saved word memory)
 ///   Cadabra --snapshot <dir> [en|zh]  renders the main views to PNG
 ///   Cadabra --rewrite "<instruction>" ["<selected text>"]   what the rewrite key would do
 ///   Cadabra --translate "<recognized text>" [...]   what Translate into English would type
@@ -93,7 +94,13 @@ enum CommandLineTools {
         print("\(samples.count) recordings, \(words.count) words")
         let start = Date()
         do {
-            let (report, memory) = try WordMemory.run(samples: samples, in: folder, model: model, words: words, rejected: [])
+            // As the app would: its saved vocabulary and learned words as hotwords, its learned fixes.
+            let saved = UserDefaults(suiteName: "com.peihongguo.Cadabra")?.string(forKey: "vocabulary") ?? ""
+            let hotwords = ProcessInfo.processInfo.environment["CADABRA_NO_HOTWORDS"] != nil ? []
+                : Preferences.terms(in: saved) + LearnedFixes.shared.hotwords
+            print("\(hotwords.count) hotwords")
+            let (report, memory) = try WordMemory.run(samples: samples, in: folder, model: model, words: words, rejected: [],
+                                                      hotwords: hotwords, fixes: LearnedFixes.shared.fixes.map(\.json))
             print(String(format: "%.0f s", Date().timeIntervalSince(start)))
             // What reading with it costs per recording, on the latest 100.
             let net = try SenseVoiceNet(modelDirectory: model)
@@ -102,7 +109,8 @@ enum CommandLineTools {
                 for sample in samples.suffix(100) {
                     guard let audio = try? AudioFile.load16kMono(folder.appendingPathComponent(sample.audio)) else { continue }
                     let scores = try net.scores(audio, language: "auto")
-                    let tokens = SenseVoiceNet.greedy(scores)
+                    let tokens = HotwordDecoder(words: hotwords.filter(HotwordDecoder.usable), pieces: net.pieces).decode(scores)
+                        ?? SenseVoiceNet.greedy(scores)
                     let began = Date()
                     _ = handle.apply(scores, tokens: tokens)
                     let took = Date().timeIntervalSince(began)
@@ -204,6 +212,12 @@ enum CommandLineTools {
             hotwords = Preferences.terms(in: files[i + 1])
             files.removeSubrange(i...(i + 1))
         }
+        // --app-hotwords: the ones the app would use (the saved vocabulary and the learned English words).
+        if files.contains("--app-hotwords") {
+            files.removeAll { $0 == "--app-hotwords" }
+            let saved = UserDefaults(suiteName: "com.peihongguo.Cadabra")?.string(forKey: "vocabulary") ?? ""
+            hotwords += Preferences.terms(in: saved) + LearnedFixes.shared.hotwords
+        }
         if let i = files.firstIndex(of: "--language"), i + 1 < files.count {
             language = Language(rawValue: files[i + 1]) ?? .auto
             files.removeSubrange(i...(i + 1))
@@ -216,6 +230,15 @@ enum CommandLineTools {
         loaded.wait()
         if let failure { print("load failed: \(failure.localizedDescription)"); exit(1) }
         print(String(format: "model loaded in %.2f s (language %@)", Date().timeIntervalSince(start), language.rawValue))
+        // CADABRA_WORD_MEMORY=<memory.bin>: read with a saved word memory, as the app does.
+        if let path = ProcessInfo.processInfo.environment["CADABRA_WORD_MEMORY"] {
+            let used = DispatchSemaphore(value: 0)
+            engine.useMemory(try? Data(contentsOf: URL(fileURLWithPath: path))) { words in
+                print("word memory: \(words.count) words")
+                used.signal()
+            }
+            used.wait()
+        }
         for file in files {
             let done = DispatchSemaphore(value: 0)
             Task.detached {
@@ -224,10 +247,11 @@ enum CommandLineTools {
                     let t = try await engine.transcribe(samples, hotwords: hotwords)
                     let text = LearnedFixes.shared.apply(RepeatedEnding.fix(t.text))
                     print(String(format: "%.1fs audio, %.0f ms | %@", t.duration, t.latency * 1000, text))
+                    if !t.hints.isEmpty { print("  memory hints: " + t.hints.map { "\($0.heard) → \($0.word)" }.joined(separator: "; ")) }
                     if correct {
                         let start = Date()
                         let fixed = try await Corrector.shared.correct(text, vocabulary: vocabulary,
-                                                                       learned: LearnedFixes.shared.hints(for: text),
+                                                                       learned: LearnedFixes.shared.hints(for: text).adding(t.hints),
                                                                        keep: LearnedFixes.shared.keep(vocabulary: vocabulary))
                         print(String(format: "  corrected in %.0f ms | %@", Date().timeIntervalSince(start) * 1000, fixed))
                     }

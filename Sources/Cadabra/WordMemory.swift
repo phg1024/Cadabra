@@ -82,8 +82,10 @@ final class WordMemoryHandle {
 final class WordStudyHandle {
     private let pointer: OpaquePointer
 
-    init?(pieces: [String], words: [String]) {
-        guard let request = try? JSONSerialization.data(withJSONObject: ["pieces": pieces, "words": words, "blank": SenseVoiceNet.blank]),
+    /// `fixes`: the learned fixes the app applies to what it reads (`LearnedFix.json`).
+    init?(pieces: [String], words: [String], fixes: [[String: Any]] = []) {
+        guard let request = try? JSONSerialization.data(withJSONObject: ["pieces": pieces, "words": words, "blank": SenseVoiceNet.blank,
+                                                                          "fixes": fixes]),
               let pointer = String(data: request, encoding: .utf8).flatMap({ cadabra_study_new($0) }) else { return nil }
         self.pointer = pointer
     }
@@ -94,10 +96,13 @@ final class WordStudyHandle {
         let errorDescription: String?
     }
 
-    /// One recording, oldest first: its scores (with the encoder output) and the text the user ended up with.
-    func add(id: String, reference: String, edited: Bool, scores: SenseVoiceNet.Scores) throws {
+    /// One recording, oldest first: its scores (with the encoder output), the text the user ended up with, and what
+    /// the app reads there without the memory (`tokens`, with its hotwords; nil: the model's best reading).
+    func add(id: String, reference: String, edited: Bool, scores: SenseVoiceNet.Scores, tokens: [Int]? = nil) throws {
         guard scores.dim > 0 else { throw Failure(errorDescription: "no encoder output") }
-        guard let request = try? JSONSerialization.data(withJSONObject: ["id": id, "reference": reference, "edited": edited]),
+        var sample: [String: Any] = ["id": id, "reference": reference, "edited": edited]
+        if let tokens { sample["tokens"] = tokens }
+        guard let request = try? JSONSerialization.data(withJSONObject: sample),
               let text = String(data: request, encoding: .utf8) else { return }
         let answer = scores.logp.withUnsafeBufferPointer { logp in
             scores.enc.withUnsafeBufferPointer { enc in
@@ -157,16 +162,20 @@ struct WordMemoryReport: Codable, Equatable {
     var better: Int
     var worse: Int
     var words: [Word]
-    /// [word, why]: "right" (the model writes it right), "worse" (did more harm than good), "rejected".
+    /// [word, why]: "right" (the app already writes it right), "unused" (changed nothing), "worse" (did more harm
+    /// than good), "rejected".
     var leftOut: [[String]]
     var changes: [Change]
     /// When the study ran (set by the app).
     var date: Date?
 
-    /// Worth asking the user about: it helps, more recordings get better than worse, and it isn't what is
-    /// already in use.
+    /// How many more recordings must get better than worse before the user is asked: on top of the hotwords and
+    /// learned fixes, a gain of one or two recordings in a thousand isn't worth a question (or the time it costs).
+    static let worthIt = 5
+
+    /// Worth asking the user about: it helps clearly, and it isn't what is already in use.
     func worthAsking(inUse: Set<String>) -> Bool {
-        after < before && better > worse && !words.isEmpty && Set(words.map(\.word)) != inUse
+        after < before && better - worse >= Self.worthIt && !words.isEmpty && Set(words.map(\.word)) != inUse
     }
 }
 
@@ -188,8 +197,13 @@ final class WordMemory: ObservableObject {
     nonisolated static let longest = 30.0
     /// At most this many (the latest): a study's time and memory grow with them.
     nonisolated static let most = 2000
+    /// 1: against the model's own best reading (1.5.22, which made the memory look far better than it is);
+    /// 2: against what the app types without the memory (hotwords, then learned fixes).
+    nonisolated static let study = 2
 
     struct State: Codable, Equatable {
+        /// How the study compared (`WordMemory.study`; nil: 1.5.22's); a memory or report from an older one is dropped.
+        var study: Int?
         var lastStudy: Date?
         var samplesAtLastStudy = 0
         /// A report waiting for the user's answer.
@@ -211,8 +225,21 @@ final class WordMemory: ObservableObject {
     init(directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Cadabra/WordMemory")) {
         self.directory = directory
-        state = Storage.load(State.self, from: url("state.json")) ?? State()
+        state = Storage.load(State.self, from: url("state.json")) ?? State(study: Self.study)
         report = Storage.load(WordMemoryReport.self, from: url("report.json"))
+        if (state.study ?? 1) < Self.study { dropOlderStudy() }
+    }
+
+    /// A memory and report from an older study were measured another way: not used, and studied again soon.
+    private func dropOlderStudy() {
+        let (memory, report, stale) = (url("memory.bin"), url("report.json"), state.lastStudy != nil)
+        Storage.queue.sync {   // before `start` reads the memory
+            if FileManager.default.fileExists(atPath: memory.path) { Storage.write(Data(), to: memory) }
+            if FileManager.default.fileExists(atPath: report.path) { Storage.write(Data(), to: report) }
+        }
+        self.report = nil
+        state = State(study: Self.study)
+        if stale { saveState() }
     }
 
     private func url(_ name: String) -> URL { directory.appendingPathComponent(name) }
@@ -264,29 +291,46 @@ final class WordMemory: ObservableObject {
         guard !studying, let model = ASREngine.defaultModelDirectory() else { return }
         let samples = Self.usable(TrainingData.shared.samples)
         let words = LearnedFixes.shared.memoryWords
+        let hotwords = Self.hotwords()
+        let fixes = LearnedFixes.shared.fixes.map(\.json)
         let rejected = report?.leftOut.filter { $0.last == "rejected" }.compactMap(\.first) ?? []
         let folder = TrainingData.shared.directory
         studying = true
         lastError = nil
         log.notice("study: \(samples.count) recordings, \(words.count) words")
         Task.detached(priority: .background) {
-            let result = Result { try Self.run(samples: samples, in: folder, model: model, words: words, rejected: rejected) }
+            let result = Result {
+                try Self.run(samples: samples, in: folder, model: model, words: words, rejected: rejected, hotwords: hotwords, fixes: fixes)
+            }
             await MainActor.run { self.finish(result, samples: samples.count) }
         }
     }
 
+    /// The hotwords the app reads with (the saved vocabulary and the learned English words; not the words around
+    /// the cursor, which a saved recording doesn't have).
+    static func hotwords(_ prefs: Preferences = .shared) -> [String] {
+        prefs.hotwords ? prefs.vocabularyTerms + LearnedFixes.shared.hotwords : []
+    }
+
+    /// Compares each recording as the app types it without the memory (its hotwords, then its learned `fixes`) with
+    /// the same plus the memory: only what the memory adds counts.
     nonisolated static func run(samples: [TrainingSample], in folder: URL, model: URL, words: [String],
-                                rejected: [String]) throws -> (WordMemoryReport, Data) {
+                                rejected: [String], hotwords: [String], fixes: [[String: Any]]) throws -> (WordMemoryReport, Data) {
         let net = try SenseVoiceNet(modelDirectory: model)
         guard net.givesEncoder else { throw WordStudyHandle.Failure(errorDescription: "the speech model gives no encoder output") }
-        guard let study = WordStudyHandle(pieces: net.pieces, words: words) else { throw WordStudyHandle.Failure(errorDescription: "study") }
+        guard let study = WordStudyHandle(pieces: net.pieces, words: words, fixes: fixes) else {
+            throw WordStudyHandle.Failure(errorDescription: "study")
+        }
+        let usable = hotwords.filter(HotwordDecoder.usable)
+        let decoder = usable.isEmpty ? nil : HotwordDecoder(words: usable, pieces: net.pieces)
         for sample in samples {
             // Each recording's buffers freed before the next (this runs on a thread with no pool of its own).
             guard let scores = try autoreleasepool(invoking: { () throws -> SenseVoiceNet.Scores? in
                 guard let audio = try? AudioFile.load16kMono(folder.appendingPathComponent(sample.audio)) else { return nil }
                 return try net.scores(audio, language: "auto")
             }), scores.frames > 0 else { continue }
-            try study.add(id: sample.id.uuidString, reference: sample.text, edited: sample.label == .edited, scores: scores)
+            let tokens = decoder?.decode(scores) ?? SenseVoiceNet.greedy(scores)
+            try study.add(id: sample.id.uuidString, reference: sample.text, edited: sample.label == .edited, scores: scores, tokens: tokens)
         }
         guard let (json, memory) = study.run(rejected: rejected) else { throw WordStudyHandle.Failure(errorDescription: "study run") }
         var report = try JSONDecoder().decode(WordMemoryReport.self, from: json)

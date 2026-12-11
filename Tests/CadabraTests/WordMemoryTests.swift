@@ -34,8 +34,14 @@ struct WordMemoryTests {
         #expect(report.rightBefore == 1 && report.rightAfter == 3 && report.said == 3)
         #expect(report.words.map(\.word) == ["八戒"])
         #expect(report.after < report.before)
-        #expect(report.worthAsking(inUse: []))
-        #expect(!report.worthAsking(inUse: ["八戒"]))
+        // Two recordings better: real, but too little to ask about.
+        #expect(!report.worthAsking(inUse: []))
+        var clear = report
+        clear.better = WordMemoryReport.worthIt
+        #expect(clear.worthAsking(inUse: []))
+        #expect(!clear.worthAsking(inUse: ["八戒"]))
+        clear.worse = 1
+        #expect(!clear.worthAsking(inUse: []))
 
         let memory = try #require(WordMemoryHandle(pieces: Self.pieces))
         #expect(memory.load(bytes) == [RememberedWord(word: "八戒", times: 3)])
@@ -61,6 +67,40 @@ struct WordMemoryTests {
         #expect(report.words.isEmpty && report.changes.isEmpty)
         #expect(report.leftOut == [["八戒", "rejected"]])
         #expect(!report.worthAsking(inUse: []))
+    }
+
+    /// A word the app already writes right everywhere (its hotwords did) is left out: only what the memory adds counts.
+    @Test func comparedWithWhatTheAppTypes() throws {
+        let study = try #require(WordStudyHandle(pieces: Self.pieces, words: ["八戒"]))
+        for (i, heard) in ["戒", "界", "界"].enumerated() {
+            try study.add(id: "\(i)", reference: "八戒", edited: true, scores: Self.recording(heard: heard, torn: heard == "界"),
+                          tokens: [Self.id("八"), Self.id("戒")])
+        }
+        let (json, _) = try #require(study.run(rejected: []))
+        let report = try JSONDecoder().decode(WordMemoryReport.self, from: json)
+        #expect(report.better == 0 && report.words.isEmpty)
+        #expect(report.leftOut == [["八戒", "right"]])
+    }
+
+    /// 1.5.22's memory and report were measured against the bare model: dropped, and studied again.
+    @MainActor @Test func aMemoryFromTheOlderStudyIsDropped() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wm-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("CWM1....".utf8).write(to: folder.appendingPathComponent("memory.bin"))
+        try Data(#"{"pending": true, "samplesAtLastStudy": 1208, "lastStudy": "2026-12-11T00:53:05Z"}"#.utf8)
+            .write(to: folder.appendingPathComponent("state.json"))
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("report.json"))
+        let memory = WordMemory(directory: folder)
+        Storage.flush()
+        #expect(memory.report == nil && !memory.state.pending && memory.state.lastStudy == nil)
+        #expect(memory.state.study == WordMemory.study)
+        #expect(try Data(contentsOf: folder.appendingPathComponent("memory.bin")).isEmpty)
+        // Due again: never studied the new way.
+        #expect(WordMemory.due(state: memory.state, samples: WordMemory.firstSamples, now: Date()))
+        // And kept, once studied the new way.
+        let again = WordMemory(directory: folder)
+        #expect(again.state.study == WordMemory.study)
     }
 
     @Test func notAMemoryFile() throws {
@@ -98,11 +138,11 @@ struct WordMemoryTests {
                                       words: [.init(word: "Kotlin", said: 2, modelRight: 0, better: 1, worse: 0),
                                               .init(word: "GitHub", said: 3, modelRight: 0, better: 2, worse: 0),
                                               .init(word: "zpool", said: 1, modelRight: 0, better: 0, worse: 0)],
-                                      leftOut: [["token", "right"], ["Jetson", "worse"]], changes: [])
+                                      leftOut: [["token", "right"], ["zpool", "unused"], ["Jetson", "worse"]], changes: [])
         #expect(WordMemoryReportView.remembered(report) == t("改对了：GitHub ×2、Kotlin ×1。另外 1 个词也会记住，这些录音里还没用上。",
                                                              "Fixed: GitHub ×2, Kotlin ×1. 1 more words are remembered, not needed in these recordings yet."))
-        #expect(WordMemoryReportView.leftOut(report) == t("没记的：1 个识别本来就常对；Jetson 弊大于利",
-                                                          "Left out: 1 the model already gets right; Jetson did more harm than good"))
+        #expect(WordMemoryReportView.leftOut(report) == t("没记的：1 个本来就常写对；1 个在这些录音里没起作用；Jetson 弊大于利",
+                                                          "Left out: 1 already written right; 1 changed nothing in these recordings; Jetson did more harm than good"))
     }
 
     @Test func hintsAreLeadsAddedOnce() {

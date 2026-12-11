@@ -69,8 +69,10 @@ struct WordMemoryReportView: View {
         HStack {
             if same {
                 Label(t("正在使用", "In use"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            } else if report.after >= report.before || report.words.isEmpty {
-                Text(t("这次没有找到值得记的词。", "Nothing worth remembering this time.")).foregroundStyle(.secondary)
+            } else if !report.worthAsking(inUse: []) {
+                Text(t("这次没有找到明显有用的词：你的常用词和学到的改正已经认对了大部分。",
+                       "Nothing clearly worth remembering this time: your vocabulary and learned fixes already get most of these right."))
+                    .foregroundStyle(.secondary)
             }
             Spacer()
             if memory.state.pending {
@@ -79,7 +81,7 @@ struct WordMemoryReportView: View {
                     dismissWindow(id: "word-memory")
                 }
             }
-            if !same && report.after < report.before && !report.words.isEmpty {
+            if !same && report.worthAsking(inUse: inUse) {
                 Button(t("启用", "Use it")) {
                     memory.accept()
                     dismissWindow(id: "word-memory")
@@ -102,8 +104,8 @@ struct WordMemoryReportView: View {
 
     static func summary(_ report: WordMemoryReport) -> String {
         let date = report.date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
-        return t("\(date) 用你存下的 \(report.recordings) 段录音试过：每段都只拿其他录音里你说这些词的样子去认。",
-                 "\(date), tried on \(report.recordings) of your saved recordings, each read knowing only how you said these words in the others.")
+        return t("\(date) 用你存下的 \(report.recordings) 段录音试过：每段都只拿其他录音里你说这些词的样子去认，和你现在的常用词、学到的改正一起用，只算多改对的。",
+                 "\(date), tried on \(report.recordings) of your saved recordings, each read knowing only how you said these words in the others, on top of your vocabulary and learned fixes; only what it adds counts.")
     }
 
     /// The words that fixed something, most first; the others only counted.
@@ -122,8 +124,9 @@ struct WordMemoryReportView: View {
     static func leftOut(_ report: WordMemoryReport) -> String {
         func words(_ why: String) -> [String] { report.leftOut.filter { $0.last == why }.compactMap(\.first) }
         var parts: [String] = []
-        let right = words("right"), worse = words("worse")
-        if !right.isEmpty { parts.append(t("\(right.count) 个识别本来就常对", "\(right.count) the model already gets right")) }
+        let right = words("right"), unused = words("unused"), worse = words("worse")
+        if !right.isEmpty { parts.append(t("\(right.count) 个本来就常写对", "\(right.count) already written right")) }
+        if !unused.isEmpty { parts.append(t("\(unused.count) 个在这些录音里没起作用", "\(unused.count) changed nothing in these recordings")) }
         if !worse.isEmpty { parts.append(t("\(worse.joined(separator: "、")) 弊大于利", "\(worse.joined(separator: ", ")) did more harm than good")) }
         return t("没记的：", "Left out: ") + parts.joined(separator: t("；", "; "))
     }

@@ -97,9 +97,17 @@ second at most.
       correction model as a lead. `cadabra_memory_*` holds the memory the app reads with; `cadabra_study_*` reads
       the saved training recordings leave-one-out (each one with the says from all the others), drops words the
       model already gets right or that make more recordings worse than better, and gives a report and the memory to
-      use. The Mac app runs the study about once a week and asks before using the result. On 1204 of the user's
-      recordings: characters wrong 3.66% → 3.29%, the corrected words right 9 → 46 of 129 times, 35 recordings
-      better, 2 worse (both where the saved text kept the mishearing); about 25 ms per recording to apply.
+      use. The Mac app runs the study about once a week and asks before using the result, only when at least 5 more
+      recordings get better than worse.
+
+      Measure it against what the app types, not the model. 1.5.22 compared with the model's own best reading
+      and reported, on 1204 of the user's recordings, characters wrong 3.66% → 3.29%, 35 recordings better. But
+      the app reads with the user's hotwords (`hotwords.rs`) and applies learned fixes first, and those already
+      get 3.66% to 2.97%; most of the remembered words (plugin, codex, GitHub) were theirs. Since 1.5.23 the study
+      gets the tokens the app reads (`tokens` in `cadabra_study_add`) and the learned fixes, and scores only what
+      the memory adds: 2.96% → 2.95%, 3 recordings better, 1 worse, 2 words of 100 worth keeping. Both work where
+      the model finds the word plausible, so for now the memory mostly repeats the hotwords; the study keeps
+      looking as recordings accumulate.
 
 Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
 removed.

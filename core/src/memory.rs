@@ -643,6 +643,7 @@ pub struct Study {
     dim: usize,
     samples: Vec<Sample>,
     chosen: Vec<Exemplar>,
+    fixes: Vec<crate::learned::Fix>,
 }
 
 /// What the study found, for the report.
@@ -661,7 +662,7 @@ pub struct Report {
     pub better: usize,
     pub worse: usize,
     pub words: Vec<WordReport>,
-    /// Words left out, and why ("right": the model writes it right; "worse": it made more recordings worse
+    /// Words left out, and why ("right": the model writes it right; "unused": it changed nothing; "worse": it made more recordings worse
     /// than better; "rejected": the user said no). A word said only once stays: matched against all the other
     /// recordings, any change it makes is a mistake, so the study sees whether it makes any.
     pub left_out: Vec<(String, String)>,
@@ -709,13 +710,25 @@ impl Study {
             let n = column.len();
             column.entry(t).or_insert(n);
         }
-        Study { vocab, words: words.to_vec(), spell, column, blank, dim: 0, samples: vec![], chosen: vec![] }
+        Study { vocab, words: words.to_vec(), spell, column, blank, dim: 0, samples: vec![], chosen: vec![], fixes: vec![] }
     }
 
-    /// One saved recording: its scores and encoder output, and the text the user ended up with. Oldest first.
+    /// The learned fixes the app applies to what it reads (with the memory or without).
+    pub fn set_fixes(&mut self, fixes: Vec<crate::learned::Fix>) {
+        self.fixes = fixes;
+    }
+
+    /// The text the app types for `ids`.
+    fn typed(&self, ids: &[usize]) -> String {
+        let text = self.vocab.text(ids);
+        if self.fixes.is_empty() { text } else { crate::learned::apply(&self.fixes, &text) }
+    }
+
+    /// One saved recording: its scores and encoder output, the text the user ended up with, and what the app reads
+    /// there without the memory (`tokens`; None: the model's best reading). Oldest first.
     #[allow(clippy::too_many_arguments)]
     pub fn add(&mut self, id: &str, reference: &str, edited: bool, logp: &[f32], frames: usize, vocabulary: usize,
-               enc: &[f32], dim: usize) -> Result<(), String> {
+               enc: &[f32], dim: usize, tokens: Option<&[usize]>) -> Result<(), String> {
         if frames == 0 || logp.len() < frames * vocabulary || enc.len() < frames * dim || dim == 0 {
             return Err("scores or encoder output too short".into());
         }
@@ -724,7 +737,10 @@ impl Study {
         }
         self.dim = dim;
         let full = Full { logp, frames, vocabulary };
-        let (ids, at) = greedy(&full, self.blank, vocabulary);
+        let (ids, at) = match tokens.and_then(|t| Some((t.to_vec(), crate::pieces::align(logp, frames, vocabulary, self.blank, t)?))) {
+            Some(read) => read,
+            None => greedy(&full, self.blank, vocabulary),
+        };
         let said = occurrences(&self.vocab, &full, self.blank, reference, &self.words);
         let n = self.column.len();
         let mut cols = vec![f32::NEG_INFINITY; frames * n];
@@ -756,7 +772,7 @@ impl Study {
     pub fn run(&mut self, params: &Params, rejected: &[String]) -> Report {
         let dim = self.dim.max(1);
         let n = self.samples.len();
-        let base: Vec<String> = self.samples.iter().map(|s| self.vocab.text(&s.ids)).collect();
+        let base: Vec<String> = self.samples.iter().map(|s| self.typed(&s.ids)).collect();
         // Every exemplar: (sample, word, rows).
         let exemplars: Vec<(usize, usize, &[f32])> = self
             .samples
@@ -826,7 +842,7 @@ impl Study {
                     let cut = Cut { sample: s, column: &self.column };
                     let mine: Vec<Found> = found[i].iter().filter(|f| active[f.word]).cloned().collect();
                     let applied = apply_found(&self.vocab, &cut, self.blank, &s.ids, &s.frames, &mine, &self.spell, params);
-                    (self.vocab.text(&applied.ids), applied.used.iter().map(|u| u.0).collect())
+                    (self.typed(&applied.ids), applied.used.iter().map(|u| u.0).collect())
                 })
                 .collect()
         };
@@ -851,9 +867,11 @@ impl Study {
                     }
                 }
             }
-            if bad > good {
+            // Kept only where it made more recordings better than worse: a word that changed nothing here only
+            // costs time and risks a wrong fix.
+            if bad > good || good == 0 {
                 active[w] = false;
-                left_out.push((self.words[w].clone(), "worse".into()));
+                left_out.push((self.words[w].clone(), if good == 0 && bad == 0 { "unused" } else { "worse" }.into()));
             }
         }
         let outs = score(&active);
@@ -1043,17 +1061,17 @@ mod tests {
         let logp_right = scores(&[0, ba, jie_right, 0], v);
 
         let mut study = Study::new(&p, &["八戒".to_string()], 0);
-        study.add("a", "八戒", false, &logp_right, 4, v, &enc, dim).unwrap();
-        study.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim).unwrap();
-        study.add("c", "八戒", false, &logp_right, 4, v, &enc, dim).unwrap();
+        study.add("a", "八戒", false, &logp_right, 4, v, &enc, dim, None).unwrap();
+        study.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim, None).unwrap();
+        study.add("c", "八戒", false, &logp_right, 4, v, &enc, dim, None).unwrap();
         let report = study.run(&Params::default(), &[]);
         // Said three times, the model right twice: that's too often right to remember.
         assert!(report.left_out.iter().any(|(w, r)| w == "八戒" && r == "right"));
 
         let mut study = Study::new(&p, &["八戒".to_string()], 0);
-        study.add("a", "八戒", false, &logp_right, 4, v, &enc, dim).unwrap();
-        study.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim).unwrap();
-        study.add("c", "八戒", true, &logp_wrong, 4, v, &enc, dim).unwrap();
+        study.add("a", "八戒", false, &logp_right, 4, v, &enc, dim, None).unwrap();
+        study.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim, None).unwrap();
+        study.add("c", "八戒", true, &logp_wrong, 4, v, &enc, dim, None).unwrap();
         let report = study.run(&Params::default(), &[]);
         assert_eq!((report.better, report.worse), (2, 0), "{report:?}");
         assert_eq!(report.right_before, 1);
@@ -1075,9 +1093,9 @@ mod tests {
 
         // Rejected by the user: not used.
         let mut study2 = Study::new(&p, &["八戒".to_string()], 0);
-        study2.add("a", "八戒", false, &logp_right, 4, v, &enc, dim).unwrap();
-        study2.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim).unwrap();
-        study2.add("c", "八戒", true, &logp_wrong, 4, v, &enc, dim).unwrap();
+        study2.add("a", "八戒", false, &logp_right, 4, v, &enc, dim, None).unwrap();
+        study2.add("b", "八戒", true, &logp_wrong, 4, v, &enc, dim, None).unwrap();
+        study2.add("c", "八戒", true, &logp_wrong, 4, v, &enc, dim, None).unwrap();
         let report = study2.run(&Params::default(), &["八戒".to_string()]);
         assert_eq!(report.changes.len(), 0);
         assert!(study2.memory().is_empty());
@@ -1085,6 +1103,29 @@ mod tests {
         // Dropping the fix forgets the word.
         read.retain(&[]);
         assert!(read.exemplars().is_empty());
+
+        // Where the app already reads it right (its hotwords did), the memory adds nothing: compared with what the
+        // app reads, not with the model's best reading.
+        let mut study3 = Study::new(&p, &["八戒".to_string()], 0);
+        for (id, logp) in [("a", &logp_right), ("b", &logp_wrong), ("c", &logp_wrong)] {
+            study3.add(id, "八戒", true, logp, 4, v, &enc, dim, Some(&[ba, jie_right])).unwrap();
+        }
+        let report = study3.run(&Params::default(), &[]);
+        assert_eq!((report.better, report.changes.len()), (0, 0), "{report:?}");
+        assert!(report.left_out.iter().any(|(w, r)| w == "八戒" && r == "right"));
+
+        // Nor where a learned text fix already makes it right.
+        let mut study4 = Study::new(&p, &["八戒".to_string()], 0);
+        let fix: crate::learned::Fix = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000000000", "heard": "八界", "meant": "八戒", "count": 2, "lastSeen": 0.0
+        }))
+        .unwrap();
+        study4.set_fixes(vec![fix]);
+        for (id, logp) in [("a", &logp_right), ("b", &logp_wrong), ("c", &logp_wrong)] {
+            study4.add(id, "八戒", true, logp, 4, v, &enc, dim, None).unwrap();
+        }
+        let report = study4.run(&Params::default(), &[]);
+        assert_eq!(report.better, 0, "{report:?}");
     }
 
     #[test]
