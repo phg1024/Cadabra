@@ -1,4 +1,5 @@
 import Accelerate
+import CCadabraCore
 import COnnxRuntime
 import Foundation
 
@@ -12,17 +13,50 @@ final class SenseVoiceNet {
         var errorDescription: String? { message }
     }
 
-    /// Per-frame log-probabilities, frames × vocabulary, without the four query frames in front.
+    /// `model` with the encoder output added, in Caches (made the first time, again when the model changes).
+    static func withEncoderOutput(_ model: URL) -> URL? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: model.path)
+        let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        let stamp = Int((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
+        guard size > 0, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let url = caches.appendingPathComponent("com.peihongguo.Cadabra/\(model.deletingPathExtension().lastPathComponent)-encoder-\(size)-\(stamp).onnx")
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        return autoreleasepool {
+            guard let file = try? Data(contentsOf: model, options: .alwaysMapped) else { return nil }
+            var length = 0
+            let grown = file.withUnsafeBytes { raw in
+                cadabra_onnx_with_output(raw.bindMemory(to: UInt8.self).baseAddress, raw.count, encoderOutput, &length)
+            }
+            guard let grown else { return nil }
+            defer { cadabra_free_bytes(grown, length) }
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(bytesNoCopy: grown, count: length, deallocator: .none).write(to: url, options: .atomic)
+                return url
+            } catch {
+                return nil
+            }
+        }
+    }
+
+    /// Per-frame log-probabilities, frames × vocabulary, without the four query frames in front; and the
+    /// encoder output under them, frames × `dim` (empty where the model couldn't be made to give it).
     struct Scores {
         let logp: [Float]
         let frames: Int
         let vocabulary: Int
+        var enc: [Float] = []
+        var dim = 0
 
         func row(_ t: Int) -> ArraySlice<Float> { logp[t * vocabulary..<(t + 1) * vocabulary] }
     }
 
     static let blank = 0
+    /// The tensor the word memory reads (core/src/memory.rs): the encoder's output, kept inside the exported model.
+    static let encoderOutput = "/encoder/tp_norm/Add_1_output_0"
     let pieces: [String]
+    /// Whether `scores` give the encoder output too.
+    private(set) var givesEncoder = false
 
     private let api: OrtApi
     private var env: OpaquePointer?
@@ -57,7 +91,14 @@ final class SenseVoiceNet {
         defer { api.ReleaseSessionOptions(options) }
         try check(api.SetIntraOpNumThreads(options, 4))
         try check(api.SetSessionGraphOptimizationLevel(options, ORT_ENABLE_ALL))
-        try check(api.CreateSession(env, dir.appendingPathComponent("model.int8.onnx").path, options, &session))
+        // The model with its encoder output as one more output, for the word memory (made once, kept in Caches, and
+        // loaded from there like the model itself: loading it from memory took twice the memory); as it is if that
+        // can't be done.
+        let path = dir.appendingPathComponent("model.int8.onnx")
+        if let grown = Self.withEncoderOutput(path) {
+            givesEncoder = api.CreateSession(env, grown.path, options, &session).map { api.ReleaseStatus($0); return false } ?? true
+        }
+        if session == nil { try check(api.CreateSession(env, path.path, options, &session)) }
         try check(api.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &memory))
 
         // Normalization and the query tokens are in the model's metadata.
@@ -109,23 +150,24 @@ final class SenseVoiceNet {
             }
             values.append(value)
         }
-        var output: OpaquePointer?
+        var outputs: [OpaquePointer?] = [nil, nil]
         try x.withUnsafeMutableBufferPointer { features in
             try tensor(features.baseAddress!, count: features.count, shape: [1, Int64(frames), 560], type: ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT)
             try tensor(&length, count: 1, shape: [1], type: ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32)
             try tensor(&lang, count: 1, shape: [1], type: ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32)
             try tensor(&norm, count: 1, shape: [1], type: ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32)
             let inputNames: [UnsafeMutablePointer<CChar>] = ["x", "x_length", "language", "text_norm"].map { (name: String) in strdup(name)! }
-            let outputNames: [UnsafeMutablePointer<CChar>] = [strdup("logits")!]
+            let outputNames: [UnsafeMutablePointer<CChar>] = (givesEncoder ? ["logits", Self.encoderOutput] : ["logits"]).map { strdup($0)! }
             defer { (inputNames + outputNames).forEach { free($0) } }
             var inputs: [OpaquePointer?] = values
             try inputNames.map { UnsafePointer($0) }.withUnsafeBufferPointer { names in
                 try outputNames.map { UnsafePointer($0) }.withUnsafeBufferPointer { outs in
-                    try check(api.Run(session, nil, names.baseAddress, &inputs, 4, outs.baseAddress, 1, &output))
+                    try check(api.Run(session, nil, names.baseAddress, &inputs, 4, outs.baseAddress, outs.count, &outputs))
                 }
             }
         }
-        defer { api.ReleaseValue(output) }
+        defer { outputs.forEach { api.ReleaseValue($0) } }
+        let output = outputs[0]
 
         var info: OpaquePointer?
         try check(api.GetTensorTypeAndShape(output, &info))
@@ -152,7 +194,23 @@ final class SenseVoiceNet {
                 vDSP.add(-norm, row, result: &dest)
             }
         }
-        return Scores(logp: logp, frames: outFrames, vocabulary: vocabulary)
+        var scores = Scores(logp: logp, frames: outFrames, vocabulary: vocabulary)
+        if givesEncoder, let encoder = outputs[1] {
+            var info: OpaquePointer?
+            try check(api.GetTensorTypeAndShape(encoder, &info))
+            defer { api.ReleaseTensorTypeAndShapeInfo(info) }
+            var dims = [Int64](repeating: 0, count: 3)
+            try check(api.GetDimensions(info, &dims, 3))
+            var raw: UnsafeMutableRawPointer?
+            try check(api.GetTensorMutableData(encoder, &raw))
+            let dim = Int(dims[2])
+            if let raw, Int(dims[1]) == total, dim > 0 {
+                scores.enc = Array(UnsafeBufferPointer(start: raw.assumingMemoryBound(to: Float.self).advanced(by: skip * dim),
+                                                       count: outFrames * dim))
+                scores.dim = dim
+            }
+        }
+        return scores
     }
 
     /// Low frame rate: 7 frames stacked every 6 (the first repeated to fill the window), then normalized.

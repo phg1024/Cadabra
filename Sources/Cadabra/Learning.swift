@@ -135,6 +135,13 @@ final class LearnedFixes: ObservableObject {
         Core.text(["op": "learnedHotwords", "fixes": fixes.map(\.json)]) as? [String] ?? []
     }
 
+    /// The words the word memory remembers (`WordMemory`): what the fixes corrected to, long enough to find by sound.
+    var memoryWords: [String] { Self.memoryWords(fixes) }
+
+    static func memoryWords(_ fixes: [LearnedFix]) -> [String] {
+        Core.text(["op": "memoryWords", "fixes": fixes.map(\.json)]) as? [String] ?? []
+    }
+
     /// Words the user has corrected to, for the corrector's vocabulary.
     var terms: [String] {
         Core.text(["op": "learnedTerms", "fixes": fixes.map(\.json)]) as? [String] ?? []

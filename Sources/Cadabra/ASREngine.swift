@@ -7,6 +7,8 @@ struct Transcript {
     let text: String
     let duration: Double   // seconds of audio
     let latency: Double    // seconds spent decoding
+    /// Words the word memory found less surely: for the correction model, as leads.
+    var hints: [MemoryHint] = []
 }
 
 enum ASRError: LocalizedError {
@@ -34,6 +36,9 @@ final class ASREngine: @unchecked Sendable {
     private var language = Language.auto
     private var loadError: Error?
     private var decoder: (words: [String], decoder: HotwordDecoder)?
+    /// The word memory in use (core/src/memory.rs), and the hints the recording being read has collected.
+    private var memory: WordMemoryHandle?
+    private var hints: [MemoryHint] = []
 
     /// The bundled model, or CADABRA_MODEL_DIR, or models/ in the current directory (for `swift run`).
     static func defaultModelDirectory() -> URL? {
@@ -74,6 +79,21 @@ final class ASREngine: @unchecked Sendable {
         }
     }
 
+    /// Reads with this word memory from now on (a saved memory's bytes); nil or empty: without one. Answers the
+    /// words it holds, on the engine's queue (after the model, if that is loading).
+    func useMemory(_ data: Data?, completion: (([RememberedWord]) -> Void)? = nil) {
+        queue.async {
+            self.memory = nil
+            guard let data, !data.isEmpty, let net = self.net, net.givesEncoder,
+                  let handle = WordMemoryHandle(pieces: net.pieces), let words = handle.load(data) else {
+                completion?([])
+                return
+            }
+            self.memory = handle
+            completion?(words)
+        }
+    }
+
     /// `hotwords`: the user's own words, favoured where the model was unsure (see `HotwordDecoder`).
     func transcribe(_ samples: [Float], hotwords: [String] = []) async throws -> Transcript {
         try await withCheckedThrowingContinuation { continuation in
@@ -86,6 +106,13 @@ final class ASREngine: @unchecked Sendable {
     /// SenseVoice reads a sentence or two at a time, so a long recording is read in pieces, and each cut once more
     /// on its own, so the words across it are heard whole (core/src/pieces.rs).
     private func decode(_ samples: [Float], hotwords: [String]) throws -> Transcript {
+        hints = []
+        var transcript = try read(samples, hotwords: hotwords)
+        transcript.hints = hints
+        return transcript
+    }
+
+    private func read(_ samples: [Float], hotwords: [String]) throws -> Transcript {
         let pieces = Self.pieces(samples)
         guard pieces.count > 1 else { return try decodePiece(samples, hotwords: hotwords) }
         let start = Date()
@@ -179,7 +206,11 @@ final class ASREngine: @unchecked Sendable {
         let scores = try net.scores(samples, language: language.rawValue)
         let words = hotwords.filter(HotwordDecoder.usable)
         if decoder?.words != words { decoder = (words, HotwordDecoder(words: words, pieces: net.pieces)) }
-        return (scores, decoder?.decoder.decode(scores) ?? SenseVoiceNet.greedy(scores))
+        let tokens = decoder?.decoder.decode(scores) ?? SenseVoiceNet.greedy(scores)
+        guard let memory else { return (scores, tokens) }
+        let (remembered, found) = memory.apply(scores, tokens: tokens)
+        hints += found
+        return (scores, remembered)
     }
 
     private func decode(_ samples: [Float], with net: SenseVoiceNet, hotwords: [String]) throws -> Transcript {

@@ -13,6 +13,7 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             if let release = updates.notice { updateBanner(release) }
+            WordMemoryBanner()
             RecordButton()
             if prefs.correction {
                 Toggle(t("翻译成英文", "Translate into English"), isOn: $prefs.translateToEnglish)

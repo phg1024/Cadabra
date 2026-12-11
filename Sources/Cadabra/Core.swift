@@ -23,6 +23,25 @@ enum Core {
         return object
     }
 
+    /// An answer the core gave (freed here): its JSON, nil if there was none or it said {"error"} (logged).
+    static func answer(_ answer: UnsafeMutablePointer<CChar>?) -> Any? {
+        guard let answer else { return nil }
+        defer { cadabra_free_string(answer) }
+        let object = try? JSONSerialization.jsonObject(with: Data(String(cString: answer).utf8), options: .fragmentsAllowed)
+        if let error = (object as? [String: Any])?["error"] as? String {
+            log.error("core: \(error, privacy: .public)")
+            return nil
+        }
+        return object
+    }
+
+    /// A JSON request to a handle's `function`, whatever JSON comes back.
+    static func request(_ request: [String: Any], _ function: (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?) -> Any? {
+        guard let data = try? JSONSerialization.data(withJSONObject: request),
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        return answer(text.withCString(function))
+    }
+
     /// One piece of text logic (`cadabra_text`, ops in core/src/ffi.rs): `["op": "fixes", ...]` → its result.
     static func text(_ request: [String: Any]) -> Any? {
         call(request) { cadabra_text($0) }?["result"]

@@ -3392,5 +3392,18 @@
   "op": "isTerminal",
   "app": "",
   "expect": false
+ },
+ {
+  "op": "memoryWords",
+  "fixes": [
+   {"id": null, "heard": "有铺", "meant": "有push", "count": 1, "lastSeen": 1.5},
+   {"id": null, "heard": "把借", "meant": "八戒", "count": 1, "lastSeen": 2.5},
+   {"id": null, "heard": "八界", "meant": "八戒", "count": 1, "lastSeen": 2.7},
+   {"id": null, "heard": "爸", "meant": "把", "count": 1, "lastSeen": 3.5},
+   {"id": null, "heard": "fx", "meant": "CI", "count": 1, "lastSeen": 4.5},
+   {"id": null, "heard": "不许", "meant": "Push", "count": 1, "lastSeen": 5.5}
+  ],
+  "expect": ["push", "八戒"],
+  "note": "the core of what each fix corrected to (八界 → 八戒 is only 界 → 戒), long enough to find by its sound (one character or two letters isn't), each once in any case"
  }
 ]

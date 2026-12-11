@@ -88,6 +88,18 @@ second at most.
       token two of them heard at the same moment. On 123 of the user's recordings over 12.5 s this found most of
       the lost words and dropped the stray stops; reading every piece with 1.5 s of context instead made the
       middles of the pieces worse.
+   6. The word memory (`core/src/memory.rs`, `core/src/onnx.rs`): words the user corrected to, remembered by how
+      they said them. Each remembered say is a few frames of SenseVoice's encoder output
+      (`/encoder/tp_norm/Add_1_output_0`, which `cadabra_onnx_with_output` adds to the exported model as one more
+      output). A new recording is searched for each say (subsequence DTW, cosine distance); a close match replaces
+      what the model wrote there, if the model itself finds the word not much less likely there (CTC Viterbi of the
+      word against the model's own best reading, per frame, at most 1.0). A less close match only goes to the
+      correction model as a lead. `cadabra_memory_*` holds the memory the app reads with; `cadabra_study_*` reads
+      the saved training recordings leave-one-out (each one with the says from all the others), drops words the
+      model already gets right or that make more recordings worse than better, and gives a report and the memory to
+      use. The Mac app runs the study about once a week and asks before using the result. On 1204 of the user's
+      recordings: characters wrong 3.66% → 3.29%, the corrected words right 9 → 46 of 129 times, 35 recordings
+      better, 2 worse (both where the saved text kept the mishearing); about 25 ms per recording to apply.
 
 Each step ships only when the Mac tests, the Windows tests and the Windows end-to-end run pass with the old copy
 removed.

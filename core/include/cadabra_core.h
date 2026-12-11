@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +58,32 @@ char *cadabra_hotwords_decode(const CadabraHotwords *hotwords, const float *logp
  * it, plus "tokens" and "times"]} answers the whole recording's token ids. */
 char *cadabra_pieces(const float *samples, size_t count);
 char *cadabra_ctc_times(const float *logp, size_t frames, size_t vocabulary, size_t blank, const size_t *tokens, size_t count);
+
+/* The word memory (core/src/memory.rs): the words the user corrected to, remembered by how they say them.
+ * onnx_with_output: a model file with an inner tensor as one more output (the encoder output), for free_bytes.
+ * memory: new from {"pieces": [...]}; load/save its bytes (load answers {"words": [[word, times]]}); handle
+ * {"op": "words"} or {"op": "retain", "words": [...]}; apply answers {"tokens": [...], "hints": [{"heard", "word"}]}
+ * for tokens decoded from logp (frames x vocabulary), with enc the encoder output (frames x dim).
+ * study: the periodic report on the saved recordings. new from {"pieces", "words", "blank"}; add each recording,
+ * oldest first ({"id", "reference", "edited"} with its scores and encoder output); run {"rejected": [...]} answers
+ * the report; study_memory gives the memory it chose, as bytes for memory_load. */
+uint8_t *cadabra_onnx_with_output(const uint8_t *model, size_t length, const char *name, size_t *out_length);
+void cadabra_free_bytes(uint8_t *bytes, size_t length);
+typedef struct WordMemory CadabraMemory;
+CadabraMemory *cadabra_memory_new(const char *request);
+void cadabra_memory_free(CadabraMemory *memory);
+char *cadabra_memory_load(CadabraMemory *memory, const uint8_t *bytes, size_t length);
+uint8_t *cadabra_memory_save(const CadabraMemory *memory, size_t *length);
+char *cadabra_memory_handle(CadabraMemory *memory, const char *request);
+char *cadabra_memory_apply(const CadabraMemory *memory, const float *logp, size_t frames, size_t vocabulary, size_t blank,
+                           const float *enc, size_t dim, const size_t *tokens, size_t count);
+typedef struct WordStudy CadabraStudy;
+CadabraStudy *cadabra_study_new(const char *request);
+void cadabra_study_free(CadabraStudy *study);
+char *cadabra_study_add(CadabraStudy *study, const char *request, const float *logp, size_t frames, size_t vocabulary,
+                        const float *enc, size_t dim);
+char *cadabra_study_run(CadabraStudy *study, const char *request);
+uint8_t *cadabra_study_memory(const CadabraStudy *study, size_t *length);
 
 #ifdef __cplusplus
 }

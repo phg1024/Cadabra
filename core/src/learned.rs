@@ -170,6 +170,21 @@ pub fn hotwords(fixes: &[Fix]) -> Vec<String> {
     out
 }
 
+/// The words the word memory remembers (core/src/memory.rs): what each fix corrected to, without the neighbours
+/// kept for context, where it is long enough to find by its sound; each once, in the fixes' order.
+pub fn memory_words(fixes: &[Fix]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for fix in fixes {
+        let (_, meant) = fix.core();
+        let meant = meant.trim().to_string();
+        if text::hotword_usable(&meant) && seen.insert(meant.to_lowercase()) {
+            out.push(meant);
+        }
+    }
+    out
+}
+
 /// `[A-Za-z][A-Za-z0-9-]+`, left to right.
 fn english_words(s: &str) -> Vec<String> {
     let b = s.as_bytes();

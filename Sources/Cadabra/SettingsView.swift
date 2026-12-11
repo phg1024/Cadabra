@@ -600,6 +600,8 @@ struct VocabularySettings: View {
             } footer: {
                 note(t("只记读音相近的改动（听错了），改写内容的不记。改过两次（或在历史记录里改过一次）的会直接替换，标为「自动替换」；被替换的是普通英文单词时只做提示。其余的只给纠错模型做参考。学错了的点 × 忘掉。", "Only changes that sound like what was heard are learned (mishearings), not rewording. Fixes made twice (or once in History) are applied directly, unless they would replace an ordinary English word; the rest are hints for the correction model. Click × to forget a wrong one."))
             }
+
+            WordMemorySection()
         }
         .formStyle(.grouped)
         .frame(height: 560)

@@ -430,6 +430,7 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
             json!({ "sure": sure, "once": once })
         }
         "learnedHotwords" => json!(learned::hotwords(&fixes()?)),
+        "memoryWords" => json!(learned::memory_words(&fixes()?)),
         "learnedTerms" => json!(learned::terms(&fixes()?)),
         "keep" => json!(learned::keep(&fixes()?, s("vocabulary")?)),
         "vocabularyTerms" => json!(learned::vocabulary_terms(s("vocabulary")?)),
@@ -454,4 +455,279 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
         "dropsWords" => json!(corrector::drops_words(s("original")?, s("corrected")?, s("text")?)),
         _ => return hotword_op(op, request).unwrap_or_else(|| Err(format!("unknown op \"{op}\""))),
     })
+}
+
+// MARK: - Word memory (core/src/memory.rs)
+
+/// A model file with an inner tensor as one more output (core/src/onnx.rs): the bytes, `*length` of them, for
+/// `cadabra_free_bytes`; null if `model` isn't a model with a graph, or already has that output.
+///
+/// # Safety
+/// `model` must point to `length` bytes, `name` be a NUL-terminated string and `out_length` a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_onnx_with_output(model: *const u8, length: usize, name: *const c_char, out_length: *mut usize) -> *mut u8 {
+    if model.is_null() || name.is_null() || out_length.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: per the contract.
+    let (model, name) = unsafe { (std::slice::from_raw_parts(model, length), CStr::from_ptr(name)) };
+    let Ok(name) = name.to_str() else { return std::ptr::null_mut() };
+    match catch_unwind(|| crate::onnx::with_output(model, name)) {
+        Ok(Some(bytes)) => {
+            // SAFETY: out_length is valid, per the contract.
+            unsafe { *out_length = bytes.len() };
+            Box::into_raw(bytes.into_boxed_slice()).cast()
+        }
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// Frees bytes this library returned, `length` of them. Null is fine.
+///
+/// # Safety
+/// `bytes` must come from this library with this length, and not have been freed already.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_free_bytes(bytes: *mut u8, length: usize) {
+    if !bytes.is_null() {
+        // SAFETY: made by Box::into_raw of a boxed slice of this length.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes, length)) });
+    }
+}
+
+fn give_bytes(bytes: Vec<u8>, out_length: *mut usize) -> *mut u8 {
+    if out_length.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: checked above; the caller passes a valid pointer.
+    unsafe { *out_length = bytes.len() };
+    Box::into_raw(bytes.into_boxed_slice()).cast()
+}
+
+#[derive(Deserialize)]
+struct Pieces {
+    pieces: Vec<String>,
+    #[serde(default)]
+    words: Vec<String>,
+    #[serde(default)]
+    blank: usize,
+}
+
+fn pieces_request(request: *const c_char) -> Option<Pieces> {
+    if request.is_null() {
+        return None;
+    }
+    // SAFETY: the caller passes a NUL-terminated string that stays valid for this call.
+    let text = unsafe { CStr::from_ptr(request) }.to_str().ok()?;
+    serde_json::from_str(text).ok()
+}
+
+pub struct WordMemory(crate::memory::Memory);
+
+/// An empty word memory for the model's tokens: {"pieces": [...]}. Null if not understood.
+///
+/// # Safety
+/// `request` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_memory_new(request: *const c_char) -> *mut WordMemory {
+    let Some(request) = pieces_request(request) else { return std::ptr::null_mut() };
+    Box::into_raw(Box::new(WordMemory(crate::memory::Memory::new(&request.pieces))))
+}
+
+/// # Safety
+/// `memory` must come from `cadabra_memory_new` and not have been freed already. Null is fine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_memory_free(memory: *mut WordMemory) {
+    if !memory.is_null() {
+        // SAFETY: made by Box::into_raw in `cadabra_memory_new`, freed once.
+        drop(unsafe { Box::from_raw(memory) });
+    }
+}
+
+/// Reads a saved memory (`cadabra_memory_save`'s bytes) in place of what it held: {"words": [[word, times heard]]}.
+///
+/// # Safety
+/// `memory` must come from `cadabra_memory_new`; `bytes` must point to `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_memory_load(memory: *mut WordMemory, bytes: *const u8, length: usize) -> *mut c_char {
+    // SAFETY: valid or null, per the contract.
+    let Some(memory) = (unsafe { memory.as_mut() }) else { return error("null memory") };
+    if bytes.is_null() {
+        return error("null bytes");
+    }
+    // SAFETY: per the contract.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, length) };
+    match catch_unwind(AssertUnwindSafe(|| memory.0.from_bytes(bytes))) {
+        Ok(Ok(())) => reply(json!({ "words": memory.0.words() })),
+        Ok(Err(message)) => error(message),
+        Err(_) => error("internal error"),
+    }
+}
+
+/// The memory as bytes to save, `*length` of them, for `cadabra_free_bytes`.
+///
+/// # Safety
+/// `memory` must come from `cadabra_memory_new`; `length` must be a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_memory_save(memory: *const WordMemory, length: *mut usize) -> *mut u8 {
+    // SAFETY: valid or null, per the contract.
+    let Some(memory) = (unsafe { memory.as_ref() }) else { return std::ptr::null_mut() };
+    give_bytes(memory.0.to_bytes(), length)
+}
+
+/// Requests about the memory: {"op": "words"} → [[word, times heard]]; {"op": "retain", "words": [...]} keeps only
+/// those words (the user dropped a fix) and answers the words left.
+///
+/// # Safety
+/// `memory` must come from `cadabra_memory_new`; `request` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_memory_handle(memory: *mut WordMemory, request: *const c_char) -> *mut c_char {
+    // SAFETY: valid or null, per the contract.
+    let Some(memory) = (unsafe { memory.as_mut() }) else { return error("null memory") };
+    guarded(request, |text| {
+        let request: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        match request.get("op").and_then(Value::as_str) {
+            Some("words") => Ok(json!(memory.0.words())),
+            Some("retain") => {
+                let words: Vec<String> =
+                    serde_json::from_value(request.get("words").cloned().unwrap_or_default()).map_err(|e| e.to_string())?;
+                memory.0.retain(&words);
+                Ok(json!(memory.0.words()))
+            }
+            _ => Err("unknown op".into()),
+        }
+    })
+}
+
+/// A recording's tokens with the remembered words put in: {"tokens": [...], "hints": [{"heard", "word"}]}.
+/// `logp`: frames × vocabulary; `enc`: frames × dim, the encoder output; `tokens`: what was decoded from them.
+///
+/// # Safety
+/// `memory` must come from `cadabra_memory_new`; the pointers must point to that many floats / tokens.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn cadabra_memory_apply(
+    memory: *const WordMemory,
+    logp: *const f32,
+    frames: usize,
+    vocabulary: usize,
+    blank: usize,
+    enc: *const f32,
+    dim: usize,
+    tokens: *const usize,
+    count: usize,
+) -> *mut c_char {
+    // SAFETY: valid or null, per the contract.
+    let Some(memory) = (unsafe { memory.as_ref() }) else { return error("null memory") };
+    if logp.is_null() || enc.is_null() || (tokens.is_null() && count > 0) || blank >= vocabulary {
+        return error("null scores");
+    }
+    // SAFETY: per the contract.
+    let (logp, enc, tokens) = unsafe {
+        (
+            std::slice::from_raw_parts(logp, frames * vocabulary),
+            std::slice::from_raw_parts(enc, frames * dim),
+            if count == 0 { &[][..] } else { std::slice::from_raw_parts(tokens, count) },
+        )
+    };
+    match catch_unwind(AssertUnwindSafe(|| {
+        memory.0.apply(logp, frames, vocabulary, blank, enc, dim, tokens, &crate::memory::Params::default())
+    })) {
+        Ok((tokens, hints)) => reply(json!({ "tokens": tokens, "hints": hints })),
+        Err(_) => error("internal error"),
+    }
+}
+
+pub struct WordStudy(crate::memory::Study);
+
+/// A study of the saved recordings, for the periodic report: {"pieces": [...], "words": [...], "blank": 0}.
+///
+/// # Safety
+/// `request` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_study_new(request: *const c_char) -> *mut WordStudy {
+    let Some(request) = pieces_request(request) else { return std::ptr::null_mut() };
+    Box::into_raw(Box::new(WordStudy(crate::memory::Study::new(&request.pieces, &request.words, request.blank))))
+}
+
+/// # Safety
+/// `study` must come from `cadabra_study_new` and not have been freed already. Null is fine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_study_free(study: *mut WordStudy) {
+    if !study.is_null() {
+        // SAFETY: made by Box::into_raw in `cadabra_study_new`, freed once.
+        drop(unsafe { Box::from_raw(study) });
+    }
+}
+
+/// One saved recording, oldest first: {"id", "reference" (the text the user ended up with), "edited"}, its scores
+/// (frames × vocabulary) and encoder output (frames × dim). Answers {} or {"error"}.
+///
+/// # Safety
+/// `study` must come from `cadabra_study_new`; `request` a NUL-terminated string; the pointers that many floats.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn cadabra_study_add(
+    study: *mut WordStudy,
+    request: *const c_char,
+    logp: *const f32,
+    frames: usize,
+    vocabulary: usize,
+    enc: *const f32,
+    dim: usize,
+) -> *mut c_char {
+    #[derive(Deserialize)]
+    struct Sample {
+        id: String,
+        reference: String,
+        #[serde(default)]
+        edited: bool,
+    }
+    // SAFETY: valid or null, per the contract.
+    let Some(study) = (unsafe { study.as_mut() }) else { return error("null study") };
+    if logp.is_null() || enc.is_null() {
+        return error("null scores");
+    }
+    // SAFETY: per the contract.
+    let (logp, enc) =
+        unsafe { (std::slice::from_raw_parts(logp, frames * vocabulary), std::slice::from_raw_parts(enc, frames * dim)) };
+    guarded(request, |text| {
+        let s: Sample = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        study.0.add(&s.id, &s.reference, s.edited, logp, frames, vocabulary, enc, dim)?;
+        Ok(json!({}))
+    })
+}
+
+/// Runs the study: {"rejected": [words the user turned down], and optionally "replaceAt", "hintAt", "gap"}. Answers
+/// the report (core/src/memory.rs, `Report`); `cadabra_study_memory` then gives the memory it chose.
+///
+/// # Safety
+/// `study` must come from `cadabra_study_new`; `request` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_study_run(study: *mut WordStudy, request: *const c_char) -> *mut c_char {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Run {
+        rejected: Vec<String>,
+        #[serde(flatten)]
+        params: crate::memory::Params,
+    }
+    // SAFETY: valid or null, per the contract.
+    let Some(study) = (unsafe { study.as_mut() }) else { return error("null study") };
+    guarded(request, |text| {
+        let run: Run = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        serde_json::to_value(study.0.run(&run.params, &run.rejected)).map_err(|e| e.to_string())
+    })
+}
+
+/// The memory the last run chose, as bytes to save (`*length` of them, for `cadabra_free_bytes`).
+///
+/// # Safety
+/// `study` must come from `cadabra_study_new`; `length` must be a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cadabra_study_memory(study: *const WordStudy, length: *mut usize) -> *mut u8 {
+    // SAFETY: valid or null, per the contract.
+    let Some(study) = (unsafe { study.as_ref() }) else { return std::ptr::null_mut() };
+    let mut memory = crate::memory::Memory::new(&[]);
+    memory.set(study.0.memory());
+    give_bytes(memory.to_bytes(), length)
 }

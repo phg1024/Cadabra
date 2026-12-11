@@ -104,6 +104,7 @@ final class AppModel: ObservableObject {
         history.persist = prefs.saveHistory
         _ = LearnedFixes.shared   // loads (and cleans up) now rather than in the middle of the first dictation
         loadModel()
+        WordMemory.shared.start(engine: engine)
         recorder.onLevel = { [weak self] level in self?.push(level: level) }
 
         hotkeys.onDown = { [weak self] in MainActor.assumeIsolated { self?.hotkeyDown() } }
@@ -454,10 +455,10 @@ final class AppModel: ObservableObject {
                         try await Corrector.shared.ready()
                         Corrector.shared.scheduleRest()
                     }, correct: {
-                        try? await Corrector.shared.correct($0, vocabulary: vocabulary, learned: learned.hints(for: recognized),
+                        try? await Corrector.shared.correct($0, vocabulary: vocabulary, learned: learned.hints(for: recognized).adding(transcript.hints),
                                                             keep: learned.keep(vocabulary: prefs.vocabulary), context: context)
                     }, translate: {
-                        try await Corrector.shared.translate($0, vocabulary: vocabulary, learned: learned.hints(for: recognized), context: context)
+                        try await Corrector.shared.translate($0, vocabulary: vocabulary, learned: learned.hints(for: recognized).adding(transcript.hints), context: context)
                     }, translating: { source in
                         hud.show(.thinking(t("正在翻译：\(source)", "Translating: \(source)")))
                     })
@@ -468,7 +469,7 @@ final class AppModel: ObservableObject {
                         let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
                         let began = Date()
                         Corrector.shared.scheduleRest()
-                        corrected = try? await Corrector.shared.correct(recognized, vocabulary: vocabulary, learned: learned.hints(for: recognized),
+                        corrected = try? await Corrector.shared.correct(recognized, vocabulary: vocabulary, learned: learned.hints(for: recognized).adding(transcript.hints),
                                                                         keep: learned.keep(vocabulary: prefs.vocabulary), context: context)
                         log.notice("recognized in \(Int(transcript.latency * 1000)) ms, corrected in \(Int(Date().timeIntervalSince(began) * 1000)) ms, changed: \(corrected.map { $0 != recognized } ?? false), context: \(context.map { $0.before.count + $0.after.count } ?? 0) chars")
                     } else {

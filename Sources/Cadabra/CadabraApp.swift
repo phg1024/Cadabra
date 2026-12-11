@@ -123,6 +123,12 @@ struct CadabraApp: App {
         .defaultSize(width: 520, height: 600)
         .defaultLaunchBehavior(.suppressed)
 
+        Window(t("按读音记词", "Word Memory"), id: "word-memory") {
+            WordMemoryReportView().themedBackground(theme).themed(theme).id(prefs.uiLanguage)
+        }
+        .defaultSize(width: 560, height: 620)
+        .defaultLaunchBehavior(.suppressed)
+
         Window(t("欢迎", "Welcome"), id: "welcome") {
             WelcomeView()
                 .environmentObject(model)

@@ -11,6 +11,8 @@ import SwiftUI
 ///   Cadabra --microphones             lists the inputs and the one a recording would use
 ///   Cadabra --record <seconds> <out.wav> [microphone UID]   records like the hotkey does
 ///   Cadabra --eval-correction <samples.json> [count]   scores the correction model on saved training samples
+///   Cadabra --word-memory-study [training folder] [out.json]   the word memory's study on saved training samples,
+///                                      as the app runs it now and then (prints the report; the JSON to out.json)
 enum CommandLineTools {
     static func run(_ args: [String]) -> Bool {
         guard args.count > 1 else { return false }
@@ -33,6 +35,9 @@ enum CommandLineTools {
             }
         case "--eval-correction" where args.count > 2:
             evalCorrection(URL(fileURLWithPath: args[2]), count: args.count > 3 ? Int(args[3]) : nil)
+        case "--word-memory-study":
+            wordMemoryStudy(folder: args.count > 2 ? URL(fileURLWithPath: args[2]) : TrainingData.defaultDirectory,
+                            out: args.count > 3 ? URL(fileURLWithPath: args[3]) : nil)
         case "--record" where args.count > 3:
             record(seconds: Double(args[2]) ?? 3, to: URL(fileURLWithPath: args[3]), uid: args.count > 4 ? args[4] : Preferences.shared.microphone)
         default:
@@ -78,6 +83,51 @@ enum CommandLineTools {
             done.wait()
         }
         Corrector.shared.shutDown()
+    }
+
+    private static func wordMemoryStudy(folder: URL, out: URL?) {
+        guard let all = Storage.load([TrainingSample].self, from: folder.appendingPathComponent("samples.json")),
+              let model = ASREngine.defaultModelDirectory() else { print("no training samples or no model"); exit(1) }
+        let samples = WordMemory.usable(all)
+        let words = LearnedFixes.shared.memoryWords
+        print("\(samples.count) recordings, \(words.count) words")
+        let start = Date()
+        do {
+            let (report, memory) = try WordMemory.run(samples: samples, in: folder, model: model, words: words, rejected: [])
+            print(String(format: "%.0f s", Date().timeIntervalSince(start)))
+            // What reading with it costs per recording, on the latest 100.
+            let net = try SenseVoiceNet(modelDirectory: model)
+            if let handle = WordMemoryHandle(pieces: net.pieces), let held = handle.load(memory) {
+                var spent = 0.0, longest = 0.0, count = 0
+                for sample in samples.suffix(100) {
+                    guard let audio = try? AudioFile.load16kMono(folder.appendingPathComponent(sample.audio)) else { continue }
+                    let scores = try net.scores(audio, language: "auto")
+                    let tokens = SenseVoiceNet.greedy(scores)
+                    let began = Date()
+                    _ = handle.apply(scores, tokens: tokens)
+                    let took = Date().timeIntervalSince(began)
+                    spent += took; longest = max(longest, took); count += 1
+                }
+                print(String(format: "memory of %d words (%d exemplars): %.1f ms per recording on average, %.1f ms at most",
+                             held.count, held.reduce(0) { $0 + $1.times }, spent / Double(max(count, 1)) * 1000, longest * 1000))
+            }
+            print(String(format: "characters wrong %.3f%% → %.3f%%, words right %d → %d of %d, %d better, %d worse",
+                         report.before, report.after, report.rightBefore, report.rightAfter, report.said, report.better, report.worse))
+            print("kept: " + report.words.map { "\($0.word) (+\($0.better)/-\($0.worse))" }.joined(separator: ", "))
+            print("left out: " + report.leftOut.map { $0.joined(separator: " ") }.joined(separator: ", "))
+            for change in report.changes where change.verdict != "better" {
+                print("[\(change.verdict)] \(change.words.joined(separator: ","))\n  model : \(change.before)\n  memory: \(change.after)\n  ref   : \(change.reference)")
+            }
+            if let out {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                encoder.dateEncodingStrategy = .iso8601
+                try encoder.encode(report).write(to: out)
+            }
+        } catch {
+            print("study failed: \(error.localizedDescription)")
+            exit(1)
+        }
     }
 
     private static func record(seconds: Double, to url: URL, uid: String) {
@@ -223,6 +273,19 @@ enum CommandLineTools {
                    to: dir.appendingPathComponent("menu-recording-\(suffix).png"), scheme: scheme)
         }
         render(menu(.preview(permissions: false, history: empty), empty), to: dir.appendingPathComponent("menu-setup.png"), scheme: .light)
+
+        let report = WordMemoryReport(
+            recordings: 1204, edited: 190, before: 3.66, after: 3.29, said: 129, rightBefore: 9, rightAfter: 46, better: 35, worse: 1,
+            words: [("GitHub", 6), ("Kotlin", 4), ("Grafana", 3), ("八戒", 2)].map { .init(word: $0.0, said: 9, modelRight: 1, better: $0.1, worse: 0) }
+                + (0..<60).map { .init(word: "w\($0)", said: 1, modelRight: 0, better: 0, worse: 0) },
+            leftOut: [["token", "right"], ["repo", "right"], ["Jetson", "worse"]],
+            changes: [.init(id: "1", verdict: "worse", before: t("我想把 A 接进来试试", "Let me plug in the A"),
+                            after: t("我想把 agent 接进来试试", "Let me plug in the agent"),
+                            reference: t("我想把 A 接进来试试", "Let me plug in the A"), words: ["agent"])]
+                + (0..<3).map { .init(id: "b\($0)", verdict: "better", before: "八界", after: "八戒", reference: "八戒", words: ["八戒"]) },
+            date: now)
+        render(WordMemoryReportView(memory: .preview(report)).frame(width: 560).background(Color(nsColor: .windowBackgroundColor)),
+               to: dir.appendingPathComponent("word-memory.png"), scheme: .light)
 
         let model = AppModel.preview(recording: true, history: history)
         let hudKinds: [(String, HUDState.Kind)] = [
