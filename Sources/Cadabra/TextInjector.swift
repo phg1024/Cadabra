@@ -201,10 +201,32 @@ enum TextInjector {
     }
 
     static func focusedElement() -> AXUIElement? {
+        focusedElement(systemWide: { focused(in: AXUIElementCreateSystemWide()) }, frontmost: frontmostPID) { pid in
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.3)
+            return focused(in: app)
+        }
+    }
+
+    /// The focused element as the system says, or else as the app in front says: some apps (the Codex app since
+    /// its 12-12 update) answer only when asked themselves; through the system-wide element even the focused
+    /// application comes back "cannot complete", at once.
+    static func focusedElement(systemWide: () -> AXUIElement?, frontmost: () -> pid_t?,
+                               app: (pid_t) -> AXUIElement?) -> AXUIElement? {
+        systemWide() ?? frontmost().flatMap(app)
+    }
+
+    static func focused(in element: AXUIElement) -> AXUIElement? {
         var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         return (focused as! AXUIElement)
+    }
+
+    /// The app in front, if it isn't Cadabra.
+    static func frontmostPID() -> pid_t? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return nil }
+        return pid
     }
 
     /// The text right before the caret in the focused field (at most `limit` UTF-16 units of it), and whether
