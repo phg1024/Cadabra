@@ -14,6 +14,7 @@ import SwiftUI
 ///   Cadabra --eval-correction <samples.json> [count]   scores the correction model on saved training samples
 ///   Cadabra --word-memory-study [training folder] [out.json]   the word memory's study on saved training samples,
 ///                                      as the app runs it now and then (prints the report; the JSON to out.json)
+///   Cadabra --speech-check <a.wav> [...]   the model's tags, reading and sureness per file (CADABRA_HEAD=<s>: the start only)
 enum CommandLineTools {
     static func run(_ args: [String]) -> Bool {
         guard args.count > 1 else { return false }
@@ -29,6 +30,8 @@ enum CommandLineTools {
             translate(Array(args.dropFirst(2)))
         case "--make-icon" where args.count > 2:
             MainActor.assumeIsolated { makeIcon(URL(fileURLWithPath: args[2])) }
+        case "--speech-check" where args.count > 2:
+            speechCheck(Array(args.dropFirst(2)))
         case "--microphones":
             let chosen = Microphones.choose(uid: Preferences.shared.microphone)
             for mic in Microphones.all() {
@@ -135,6 +138,21 @@ enum CommandLineTools {
         } catch {
             print("study failed: \(error.localizedDescription)")
             exit(1)
+        }
+    }
+
+    /// For each file: the model's tags, its best reading, and how sure it was of what it wrote, least and on average
+    /// (tab-separated). CADABRA_HEAD=0.8 reads only the first 0.8 s, as the recording bar's first preview does.
+    private static func speechCheck(_ files: [String]) {
+        guard let model = ASREngine.defaultModelDirectory(), let net = try? SenseVoiceNet(modelDirectory: model) else { exit(1) }
+        for file in files {
+            let head = ProcessInfo.processInfo.environment["CADABRA_HEAD"].flatMap(Double.init)
+            guard let whole = try? AudioFile.load16kMono(URL(fileURLWithPath: file)),
+                  case let audio = head.map { Array(whole.prefix(Int($0 * Double(ASREngine.sampleRate)))) } ?? whole,
+                  let scores = try? net.scores(audio, language: "auto") else { print("\(file)\terror"); continue }
+            let tags = scores.tags.map { net.pieces[$0] }.joined()
+            print([file, tags, net.text(SenseVoiceNet.greedy(scores)),
+                   String(format: "%.3f", SenseVoiceNet.sureness(scores).min() ?? 0), String(format: "%.3f", SenseVoiceNet.confidence(scores))].joined(separator: "\t"))
         }
     }
 

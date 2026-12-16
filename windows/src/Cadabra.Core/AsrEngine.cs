@@ -4,7 +4,26 @@ using System.Text.RegularExpressions;
 
 namespace Cadabra;
 
-public sealed record Transcript(string Text, double Duration, double Latency);
+/// <param name="Confidence">How sure the model was of the words, on average (1 where it doesn't say). Over silence
+/// or breath it still writes "Yeah." or "嗯。", but unsurely: the recording bar waits for a surer reading (<see cref="PreviewGate"/>).</param>
+public sealed record Transcript(string Text, double Duration, double Latency, float Confidence = 1);
+
+/// <summary>Which preview readings the recording bar shows (or types), as on the Mac (AppModel.showsPreview).</summary>
+public static class PreviewGate
+{
+    /// <summary>
+    /// How sure the model must be of its words before the first of them are shown or typed, by how much has been
+    /// recorded. Over the moment of silence or breath after the key it wrote "Yeah." (on 30% of 2,223 saved
+    /// recordings), "Okay.", "嗯。", at about 0.55 sure; real first words came at 0.87 mostly. Less is asked as the
+    /// recording goes on, so speech the model is never very sure of still shows.
+    /// </summary>
+    public static float FirstSureness(double seconds) => seconds < 1.2 ? 0.8f : seconds < 2 ? 0.7f : 0.6f;
+
+    /// <summary>Once something is shown, every later reading; before that, only one with words the model is sure enough of.</summary>
+    public static bool Shows(Transcript transcript, bool started) =>
+        started || (transcript.Text.Any(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c))
+                    && transcript.Confidence >= FirstSureness(transcript.Duration));
+}
 
 /// <summary>
 /// SenseVoice-Small, run through onnxruntime and decoded here (with a bias toward the user's words, see
@@ -71,9 +90,11 @@ public sealed class AsrEngine : IDisposable
         if (pieces.Count <= 1) return DecodePiece(samples, hotwords);
         var clock = Stopwatch.StartNew();
         var reads = new JsonArray();
+        var sure = new List<float>();
         foreach (var piece in pieces)
         {
             var (scores, tokens) = Tokens(samples[piece.Start..piece.End], hotwords);
+            sure.AddRange(SenseVoiceNet.Sureness(scores));
             var read = new JsonObject
             {
                 ["start"] = piece.Start,
@@ -87,7 +108,8 @@ public sealed class AsrEngine : IDisposable
         var stitched = CoreLib.Text(new JsonObject { ["op"] = "stitch", ["reads"] = reads }) as JsonArray;
         var all = stitched?.Select(t => t!.GetValue<int>()).ToList()
             ?? WholePieces(pieces).SelectMany(i => reads[i]!["tokens"]!.AsArray().Select(t => t!.GetValue<int>())).ToList();
-        return new Transcript(Clean(net!.TextOf(all)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
+        return new Transcript(Clean(net!.TextOf(all)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds,
+                              sure.Count == 0 ? 1 : sure.Average());
     }
 
     /// <summary>
@@ -130,8 +152,9 @@ public sealed class AsrEngine : IDisposable
     Transcript DecodePiece(float[] samples, IReadOnlyCollection<string> hotwords)
     {
         var clock = Stopwatch.StartNew();
-        var (_, tokens) = Tokens(samples, hotwords);
-        return new Transcript(Clean(net!.TextOf(tokens)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds);
+        var (scores, tokens) = Tokens(samples, hotwords);
+        return new Transcript(Clean(net!.TextOf(tokens)), (double)samples.Length / SampleRate, clock.Elapsed.TotalSeconds,
+                              SenseVoiceNet.Confidence(scores));
     }
 
     (SenseVoiceNet.Scores, List<int>) Tokens(float[] samples, IReadOnlyCollection<string> hotwords)

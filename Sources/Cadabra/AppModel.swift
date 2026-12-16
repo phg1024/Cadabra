@@ -45,6 +45,14 @@ final class AppModel: ObservableObject {
     /// seconds: the bar shows only the end of them, and a long recording shouldn't cost more each time.
     static let previewEvery: TimeInterval = 0.8
     static let previewWindow: TimeInterval = 15
+    /// How sure the model must be of its words before the first of them are shown or typed, by how much has been
+    /// recorded. Over the moment of silence or breath after the key it wrote "Yeah." (on 30% of 2,223 saved
+    /// recordings), "Okay.", "嗯。", at about 0.55 sure; real first words came at 0.87 mostly. Less is asked as the
+    /// recording goes on, so speech the model is never very sure of still shows: lone made-up words in the first
+    /// preview went from 1,082 to 57 that way, and by 2.4 s the bar still showed nothing for 6.6% (0.2% before).
+    nonisolated static func firstPreviewSureness(after seconds: Double) -> Float {
+        seconds < 1.2 ? 0.8 : seconds < 2 ? 0.7 : 0.6
+    }
     /// Typed into the field, the words are kept up to date for this long; the rest comes at the end.
     static let fieldLimit: TimeInterval = 90
 
@@ -69,6 +77,8 @@ final class AppModel: ObservableObject {
     private var selection: Task<String, Never>?
     private var previewTimer: Timer?
     private var previewBusy = false
+    /// Whether this recording's preview has shown or typed anything yet.
+    private var previewStarted = false
     /// Every dictation's own record, from its start to its text in the field (the shared core decides what
     /// happens to the field; see Dictations). A later recording can't change anything about an earlier one.
     private let dictations = Dictations()
@@ -323,6 +333,13 @@ final class AppModel: ObservableObject {
     /// dictation (not a rewrite or a question), a field to type into, Accessibility allowed, and not another
     /// computer's screen (typed keys may not arrive as typed there, and its field can't be read) or a terminal
     /// (the shell or tmux redraws it, wrapping lines and drawing borders, so the draft can't be found again).
+    /// Whether a preview reading is shown (or typed): once something is, every later one; before that, only one
+    /// with words the model is sure enough of, so a word it made out of silence doesn't flash up and vanish.
+    nonisolated static func showsPreview(_ transcript: Transcript, started: Bool) -> Bool {
+        started || (!transcript.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty
+                    && transcript.confidence >= firstPreviewSureness(after: transcript.duration))
+    }
+
     nonisolated static func wantsLiveTyping(livePreview: LivePreview, autoPaste: Bool, mode: Mode,
                                             target: TextInjector.Target?, trusted: Bool) -> Bool {
         livePreview == .field && autoPaste && mode == .dictate && target != nil && target?.remote != true
@@ -341,6 +358,7 @@ final class AppModel: ObservableObject {
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
         hud.anchor = prefs.barNearText ? TextInjector.caretRect() : nil
         recordingStart = Date()
+        previewStarted = false
         // Into the field only when nothing earlier is still on its way there (the core checks that), and not on
         // another computer's screen, where typed keys may not arrive as typed and the field can't be read.
         let target = TextInjector.Target.current()
@@ -541,7 +559,9 @@ final class AppModel: ObservableObject {
         Task {
             defer { previewBusy = false }
             guard let transcript = try? await engine.transcribe(audio, hotwords: hotwords),
-                  isRecording, let dictation = current, dictation.id == session else { return }
+                  isRecording, let dictation = current, dictation.id == session,
+                  Self.showsPreview(transcript, started: previewStarted) else { return }
+            previewStarted = true
             let text = LearnedFixes.shared.apply(RepeatedEnding.fix(transcript.text))   // as the final text gets
             if mode == .agent { return PluginHost.shared.partial(text) }
             // Typed into the field; where that stopped working, shown in the bar instead.

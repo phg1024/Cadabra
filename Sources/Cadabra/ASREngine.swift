@@ -9,6 +9,9 @@ struct Transcript {
     let latency: Double    // seconds spent decoding
     /// Words the word memory found less surely: for the correction model, as leads.
     var hints: [MemoryHint] = []
+    /// How sure the model was of the words, on average (1 where it doesn't say). Over silence or breath it still
+    /// writes "Yeah." or "嗯。", but unsurely: the recording bar waits for a surer reading before showing anything.
+    var confidence: Float = 1
 }
 
 enum ASRError: LocalizedError {
@@ -117,10 +120,12 @@ final class ASREngine: @unchecked Sendable {
         guard pieces.count > 1 else { return try decodePiece(samples, hotwords: hotwords) }
         let start = Date()
         var text = ""
+        var sure: [Float] = []
         if let net {
             var reads: [[String: Any]] = []
             for piece in pieces {
                 let (scores, tokens) = try self.tokens(Array(samples[piece.read]), with: net, hotwords: hotwords)
+                sure += SenseVoiceNet.sureness(scores)
                 var read: [String: Any] = ["start": piece.read.lowerBound, "keepFrom": piece.keepFrom, "tokens": tokens]
                 if piece.keepTo.isFinite { read["keepTo"] = piece.keepTo }
                 if let times = Self.times(tokens, of: scores) { read["times"] = times }
@@ -134,7 +139,7 @@ final class ASREngine: @unchecked Sendable {
             for i in Self.wholePieces(pieces) { text = Self.join(text, try decodePiece(Array(samples[pieces[i].read]), hotwords: hotwords).text) }
         }
         return Transcript(text: text, duration: Double(samples.count) / Double(Self.sampleRate),
-                          latency: Date().timeIntervalSince(start))
+                          latency: Date().timeIntervalSince(start), confidence: sure.isEmpty ? 1 : SenseVoiceNet.mean(sure))
     }
 
     /// One piece of a long recording: the samples to read, and from when to when (seconds into them) its own words are.
@@ -215,10 +220,10 @@ final class ASREngine: @unchecked Sendable {
 
     private func decode(_ samples: [Float], with net: SenseVoiceNet, hotwords: [String]) throws -> Transcript {
         let start = Date()
-        let (_, tokens) = try self.tokens(samples, with: net, hotwords: hotwords)
+        let (scores, tokens) = try self.tokens(samples, with: net, hotwords: hotwords)
         return Transcript(text: Self.clean(net.text(tokens)),
                           duration: Double(samples.count) / Double(Self.sampleRate),
-                          latency: Date().timeIntervalSince(start))
+                          latency: Date().timeIntervalSince(start), confidence: SenseVoiceNet.confidence(scores))
     }
 
     /// SenseVoice can leave tags such as <|zh|><|NEUTRAL|><|Speech|> in the text.

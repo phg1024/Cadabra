@@ -119,6 +119,25 @@ public sealed class SenseVoiceNet : IDisposable
         return tokens;
     }
 
+    /// <summary>How likely the model found each token it would write greedily (at the token's first frame).</summary>
+    public static List<float> Sureness(Scores scores)
+    {
+        var sure = new List<float>();
+        int previous = -1;
+        for (int t = 0; t < scores.Frames; t++)
+        {
+            var row = scores.Row(t);
+            int best = 0;
+            for (int k = 1; k < row.Length; k++) if (row[k] > row[best]) best = k;
+            if (best != previous && best != Blank) sure.Add(MathF.Exp(row[best]));
+            previous = best;
+        }
+        return sure;
+    }
+
+    /// <summary>The model's average sureness of what it would write; 0 when it would write nothing.</summary>
+    public static float Confidence(Scores scores) => Sureness(scores) is { Count: > 0 } s ? s.Average() : 0;
+
     public string TextOf(IEnumerable<int> tokens) =>
         string.Concat(tokens.Select(t => Pieces[t])).Replace('▁', ' ').Trim(' ');
 }

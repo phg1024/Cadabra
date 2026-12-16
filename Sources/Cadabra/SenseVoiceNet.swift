@@ -47,6 +47,8 @@ final class SenseVoiceNet {
         let vocabulary: Int
         var enc: [Float] = []
         var dim = 0
+        /// What the model put in the four query frames: language, emotion, event (<|Speech|>, <|BGM|>...), text norm.
+        var tags: [Int] = []
 
         func row(_ t: Int) -> ArraySlice<Float> { logp[t * vocabulary..<(t + 1) * vocabulary] }
     }
@@ -195,6 +197,8 @@ final class SenseVoiceNet {
             }
         }
         var scores = Scores(logp: logp, frames: outFrames, vocabulary: vocabulary)
+        let head = UnsafeBufferPointer(start: raw.assumingMemoryBound(to: Float.self), count: min(skip, total) * vocabulary)
+        scores.tags = (0..<min(skip, total)).map { t in Int(vDSP.indexOfMaximum(UnsafeBufferPointer(rebasing: head[t * vocabulary..<(t + 1) * vocabulary])).0) }
         if givesEncoder, let encoder = outputs[1] {
             var info: OpaquePointer?
             try check(api.GetTensorTypeAndShape(encoder, &info))
@@ -247,6 +251,26 @@ final class SenseVoiceNet {
         }
         return out
     }
+
+    /// How likely the model found each token it would write greedily (at the token's first frame).
+    static func sureness(_ scores: Scores) -> [Float] {
+        var out: [Float] = []
+        var previous = -1
+        scores.logp.withUnsafeBufferPointer { logp in
+            for t in 0..<scores.frames {
+                let row = UnsafeBufferPointer(rebasing: logp[t * scores.vocabulary..<(t + 1) * scores.vocabulary])
+                let (index, best) = vDSP.indexOfMaximum(row)
+                if Int(index) != previous && Int(index) != blank { out.append(exp(best)) }
+                previous = Int(index)
+            }
+        }
+        return out
+    }
+
+    /// The model's average sureness of what it would write; 0 when it would write nothing.
+    static func confidence(_ scores: Scores) -> Float { mean(sureness(scores)) }
+
+    static func mean(_ values: [Float]) -> Float { values.isEmpty ? 0 : values.reduce(0, +) / Float(values.count) }
 
     func text(_ tokens: [Int]) -> String {
         tokens.map { pieces[$0] }.joined().replacingOccurrences(of: "▁", with: " ")

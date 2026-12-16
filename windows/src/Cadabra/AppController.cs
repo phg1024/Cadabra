@@ -43,6 +43,8 @@ internal sealed class AppController : IDisposable
     readonly System.Windows.Forms.Timer feedbackTimer = new() { Interval = 150 };
     readonly System.Windows.Forms.Timer previewTimer = new() { Interval = (int)PreviewEvery.TotalMilliseconds };
     bool previewBusy;
+    /// <summary>Whether this recording's preview has shown or typed anything yet.</summary>
+    bool previewStarted;
     /// <summary>
     /// Every dictation's own record, from its start to its text in the field (the shared core decides what
     /// happens to the field; see Dictations.cs). A later recording can't change anything about an earlier one.
@@ -218,6 +220,7 @@ internal sealed class AppController : IDisposable
         EditWatcher.Shared.Finish();
         selection = mode == Mode.Rewrite ? TextInjector.Selection() : null;
         recordingStart = DateTime.UtcNow;
+        previewStarted = false;
         // Into the field only when nothing earlier is still on its way there (the core checks that), and not into a
         // terminal: the shell or tmux redraws it, wrapping lines and drawing borders, so the draft can't be found again.
         var target = TextInjector.Target.Current();
@@ -398,7 +401,8 @@ internal sealed class AppController : IDisposable
         try
         {
             var transcript = await engine.TranscribeAsync(audio, hotwords);
-            if (!IsRecording || session == null || current != session) return;
+            if (!IsRecording || session == null || current != session || !PreviewGate.Shows(transcript, previewStarted)) return;
+            previewStarted = true;
             var text = Learned.Apply(RepeatedEnding.Fix(transcript.Text));   // as the final text gets
             // Typed into the field; where that stopped working, shown in the bar instead.
             if (!inField || !session.Live)

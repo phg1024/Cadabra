@@ -410,3 +410,68 @@ public class StoreTests
         finally { File.Delete(path); }
     }
 }
+
+/// <summary>
+/// Right after the key, the recording bar showed (or typed) a word nobody said, "Yeah." most often: the model
+/// writes one over silence or breath, though unsurely. The bar now waits for a reading it is sure enough of.
+/// </summary>
+public class PreviewGateTests
+{
+    /// <summary>Frames of (token, probability): the rest of each frame's probability goes to the blank.</summary>
+    static SenseVoiceNet.Scores Scores(params (int Token, float P)[] frames)
+    {
+        const int v = 4;
+        var logp = new List<float>();
+        foreach (var (token, p) in frames)
+        {
+            var row = Enumerable.Repeat(MathF.Log(1e-6f), v).ToArray();
+            row[token] = MathF.Log(p);
+            if (token != SenseVoiceNet.Blank) row[SenseVoiceNet.Blank] = MathF.Log(Math.Max(1e-6f, (1 - p) / 2));
+            logp.AddRange(row);
+        }
+        return new SenseVoiceNet.Scores(logp.ToArray(), frames.Length, v);
+    }
+
+    [Fact]
+    public void SurenessIsTakenOncePerWrittenToken()
+    {
+        var s = Scores((0, 0.9f), (1, 0.9f), (1, 0.95f), (0, 0.8f), (2, 0.5f), (1, 0.7f));
+        var sure = SenseVoiceNet.Sureness(s);
+        Assert.Equal(3, sure.Count);
+        Assert.Equal(0.9f, sure[0], 0.0001f);
+        Assert.Equal(0.5f, sure[1], 0.0001f);
+        Assert.Equal(0.7f, sure[2], 0.0001f);
+        Assert.Equal(0.7f, SenseVoiceNet.Confidence(s), 0.0001f);
+        Assert.Equal(0f, SenseVoiceNet.Confidence(Scores((0, 0.99f), (0, 0.99f))));
+    }
+
+    static Transcript Reading(string text, float confidence, double seconds = 0.8) => new(text, seconds, 0, confidence);
+
+    [Fact]
+    public void AnUnsureFirstWordIsHeldBack()
+    {
+        Assert.False(PreviewGate.Shows(Reading("Yeah.", 0.55f), started: false));
+        Assert.False(PreviewGate.Shows(Reading("嗯。", 0.6f), started: false));
+        Assert.True(PreviewGate.Shows(Reading("你去看一下", 0.87f), started: false));
+    }
+
+    [Fact]
+    public void NothingIsShownForPunctuationAlone()
+    {
+        Assert.False(PreviewGate.Shows(Reading("。", 0.95f), started: false));
+        Assert.False(PreviewGate.Shows(Reading(" . ", 0.95f), started: false));
+    }
+
+    [Fact]
+    public void LessIsAskedAsTheRecordingGoesOn()
+    {
+        Assert.False(PreviewGate.Shows(Reading("开饭时间", 0.72f), started: false));
+        Assert.True(PreviewGate.Shows(Reading("开饭时间", 0.72f, 1.6), started: false));
+        Assert.True(PreviewGate.Shows(Reading("开饭时间", 0.65f, 2.4), started: false));
+        Assert.False(PreviewGate.Shows(Reading("Yeah.", 0.5f, 2.4), started: false));
+    }
+
+    [Fact]
+    public void OnceStartedEveryReadingIsShown() =>
+        Assert.True(PreviewGate.Shows(Reading("你去看一下 yeah", 0.4f), started: true));
+}
