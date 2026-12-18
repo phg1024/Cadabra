@@ -18,6 +18,14 @@ public sealed class Dictations : IDisposable
     public readonly record struct Field(Focus Focus, string? Before = null, bool Selected = false)
     {
         public static readonly Field Moved = new(Focus.Moved);
+
+        /// <summary>Why live typing stopped on this reading of the field, for the log.</summary>
+        public string WhyLiveStops => Focus switch
+        {
+            Focus.Moved => "the focus moved",
+            Focus.Secure => "a password field has the focus",
+            _ => Before == null ? "the field doesn't say where its caret is" : "the field didn't show the typed words in time",
+        };
     }
 
     public enum ActionKind

@@ -83,7 +83,9 @@ $cadabra = Start-Process -FilePath $App -PassThru
 $targetProcess = $null
 try {
     WaitFor { (LogText) -match ' ready' } 90 'the speech model to load'
-    Write-Host 'Cadabra is ready'
+    # As a person would, not in the same instant: by then the app has made its first, slow UI Automation query.
+    WaitFor { (LogText) -match 'UI Automation ready' } 20 'UI Automation'
+    Write-Host "Cadabra is ready ($(([regex]::Match((LogText), 'UI Automation ready in \d+ ms')).Value))"
     $targetProcess = Start-Process -FilePath $Target -ArgumentList "`"$box`"" -PassThru
     WaitFor { ([CadabraKeys]::Foreground()) -eq 'Cadabra test target' } 20 'the test window to come to the front'
     Start-Sleep -Milliseconds 800

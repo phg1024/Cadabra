@@ -20,6 +20,13 @@ internal static class Uia
         return task.Wait(Limit) ? task.Result : null;
     }
 
+    /// <summary>The first query of a process loads the UI Automation client, which can take longer than <see cref="Limit"/>:
+    /// done once ahead of time, without the limit.</summary>
+    public static void WarmUp()
+    {
+        try { _ = AutomationElement.FocusedElement?.Current.ProcessId; } catch (Exception) { }
+    }
+
     public static Field? Focused() => Within(() =>
     {
         var element = AutomationElement.FocusedElement;

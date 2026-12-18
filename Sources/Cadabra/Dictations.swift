@@ -16,6 +16,16 @@ final class Dictations {
         var before: String?
         var selected: Bool
 
+        /// Why live typing stopped on this reading of the field, for the log.
+        var whyLiveStops: String {
+            switch focus {
+            case .moved: return "the focus moved"
+            case .secure: return "a password field has the focus"
+            case .same: return before == nil ? "the field doesn't say where its caret is"
+                                             : "the field didn't show the typed words in time"
+            }
+        }
+
         var json: [String: Any] {
             ["focus": focus.rawValue, "before": before.map { $0 as Any } ?? NSNull(), "selected": selected]
         }

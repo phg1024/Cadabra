@@ -33,3 +33,16 @@ public class DictationTests
         }
     }
 }
+
+/// <summary>When live typing stops, the log says why (as on the Mac: LiveStopReasonTests).</summary>
+public class LiveStopReasonTests
+{
+    [Fact]
+    public void EachReadingOfTheFieldSaysWhy()
+    {
+        Assert.Equal("the focus moved", Dictations.Field.Moved.WhyLiveStops);
+        Assert.Equal("a password field has the focus", new Dictations.Field(Dictations.Focus.Secure).WhyLiveStops);
+        Assert.Equal("the field doesn't say where its caret is", new Dictations.Field(Dictations.Focus.Same).WhyLiveStops);
+        Assert.Equal("the field didn't show the typed words in time", new Dictations.Field(Dictations.Focus.Same, "abc").WhyLiveStops);
+    }
+}

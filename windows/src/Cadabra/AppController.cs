@@ -138,6 +138,14 @@ internal sealed class AppController : IDisposable
                 ModelError = error;
                 Cadabra.Log.Write(error == null ? "ready" : "speech model failed");
                 Changed?.Invoke();
+                // The first UI Automation query of a process is slow (its client loads): over Uia's time limit it
+                // read as "the field doesn't say where its caret is", and the first recording's live typing stopped.
+                if (error == null) _ = Task.Run(() =>
+                {
+                    var clock = Stopwatch.StartNew();
+                    Uia.WarmUp();
+                    Cadabra.Log.Write($"UI Automation ready in {clock.ElapsedMilliseconds} ms");
+                });
             }, null);
         });
     }
@@ -410,7 +418,8 @@ internal sealed class AppController : IDisposable
                 hud.LiveText = text;
                 return;
             }
-            var action = dictations.Preview(session.Id, text, LiveField.Read(session.Target));
+            var field = LiveField.Read(session.Target);
+            var action = dictations.Preview(session.Id, text, field);
             switch (action.Kind)
             {
                 case Dictations.ActionKind.Edit:
@@ -418,7 +427,7 @@ internal sealed class AppController : IDisposable
                     hud.LiveText = "";
                     break;
                 case Dictations.ActionKind.Bar:
-                    Cadabra.Log.Write("live typing stopped; the bar shows the words");
+                    Cadabra.Log.Write($"live typing stopped ({field.WhyLiveStops}); the bar shows the words");
                     session.Live = false;
                     hud.LiveText = text;
                     break;

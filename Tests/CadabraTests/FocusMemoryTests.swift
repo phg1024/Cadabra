@@ -65,3 +65,14 @@ struct FocusMemoryTests {
         #expect(memory.find(pid: 7, now: start.addingTimeInterval(1.3), stillFocused: { _ in false }, search: search) == 2)
     }
 }
+
+/// When live typing stops, the log says why (it stopped on 51 of 57 dictations in the Codex app once, and on the
+/// first dictation of a Windows test run, with nothing in the log to tell the causes apart).
+struct LiveStopReasonTests {
+    @Test func eachReadingOfTheFieldSaysWhy() {
+        #expect(Dictations.Field(focus: .moved, before: nil, selected: false).whyLiveStops == "the focus moved")
+        #expect(Dictations.Field(focus: .secure, before: nil, selected: false).whyLiveStops == "a password field has the focus")
+        #expect(Dictations.Field(focus: .same, before: nil, selected: false).whyLiveStops == "the field doesn't say where its caret is")
+        #expect(Dictations.Field(focus: .same, before: "abc", selected: false).whyLiveStops == "the field didn't show the typed words in time")
+    }
+}

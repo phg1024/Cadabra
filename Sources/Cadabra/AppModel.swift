@@ -566,12 +566,13 @@ final class AppModel: ObservableObject {
             if mode == .agent { return PluginHost.shared.partial(text) }
             // Typed into the field; where that stopped working, shown in the bar instead.
             guard inField, dictation.live else { liveText = text; return }
-            switch dictations.preview(dictation.id, text: text, field: LiveField.read(dictation.target)) {
+            let field = LiveField.read(dictation.target)
+            switch dictations.preview(dictation.id, text: text, field: field) {
             case .edit(let backspaces, let insert, _):
                 LiveField.perform(backspaces: backspaces, insert: insert, restoreAfter: 5)
                 liveText = ""
             case .bar:
-                log.notice("live typing stopped; the bar shows the words")
+                log.notice("live typing stopped (\(field.whyLiveStops, privacy: .public)); the bar shows the words")
                 current?.live = false
                 open[dictation.id]?.live = false
                 liveText = text
