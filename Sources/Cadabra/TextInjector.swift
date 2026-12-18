@@ -204,7 +204,32 @@ enum TextInjector {
         focusedElement(systemWide: { focused(in: AXUIElementCreateSystemWide()) }, frontmost: frontmostPID) { pid in
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.3)
-            return focused(in: app)
+            return focused(in: app) ?? focusSearchLock.withLock { focusSearch.find(pid: pid, stillFocused: isFocused) { searchFocused(in: app) } }
+        }
+    }
+
+    /// Some apps don't say which element has focus even when asked themselves, though the element says it is
+    /// focused: the Codex app since its 12-17 update answers "no value" while its input box has the focus. Their
+    /// front window is searched for it then (about 1,000 elements in Codex, 25-50 ms), and the element found is
+    /// kept while it stays focused.
+    nonisolated(unsafe) static var focusSearch = FocusMemory<AXUIElement>()
+    private static let focusSearchLock = NSLock()
+
+    static func isFocused(_ element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXFocusedAttribute as CFString, &value) == .success && (value as? Bool) == true
+    }
+
+    static func searchFocused(in app: AXUIElement) -> AXUIElement? {
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        return FocusMemory.search(from: window as! AXUIElement, limit: FocusMemory<AXUIElement>.limit) { element in
+            var values: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, [kAXFocusedAttribute, kAXChildrenAttribute] as CFArray,
+                                                         [], &values) == .success,
+                  let list = values as? [Any], list.count == 2 else { return (false, []) }
+            return ((list[0] as? Bool) == true, (list[1] as? [AXUIElement]) ?? [])
         }
     }
 
