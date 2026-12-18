@@ -81,6 +81,35 @@ function LogText { SharedText $log }
 # The recording bar goes just above the text being written into: the app logs what it found ("bar above the
 # text at x,y wxh"); that has to be inside the field that has the focus, as UI Automation sees it from here.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class CadabraBar {
+    delegate bool Visit(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    // The bar (Cadabra's visible layered window) and whether it is above the window in front: windows are
+    // listed from the top of the z-order down.
+    public static string Find(int pid) {
+        IntPtr front = GetForegroundWindow(), bar = IntPtr.Zero; int index = 0, barAt = -1, frontAt = -1;
+        EnumWindows((h, _) => {
+            uint owner; GetWindowThreadProcessId(h, out owner);
+            if (h == front) frontAt = index;
+            if (barAt < 0 && owner == pid && IsWindowVisible(h) && (GetWindowLong(h, -20) & 0x80000) != 0) { bar = h; barAt = index; }
+            index++;
+            return true;
+        }, IntPtr.Zero);
+        if (bar == IntPtr.Zero) return "";
+        RECT r; GetWindowRect(bar, out r);
+        return r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "," + (barAt < frontAt ? "above" : "below");
+    }
+}
+'@
 function BarCheck([string] $where) {
     $lines = [regex]::Matches((LogText), 'bar (above the (\w+) at (-?\d+),(-?\d+) (\d+)x(\d+)|at the bottom[^\r\n]*)')
     if ($lines.Count -eq 0) { return "bar ($where): nothing in the log" }
@@ -91,7 +120,16 @@ function BarCheck([string] $where) {
     if ($x -lt $field.Left - 4 -or $x -gt $field.Right + 4 -or $y -lt $field.Top - 4 -or $y -gt $field.Bottom + 4) {
         return "bar ($where): $($m.Value), not in the focused field at $($field.Left),$($field.Top) $($field.Width)x$($field.Height)"
     }
-    Write-Host "bar ($where): ok, $($m.Value) in the field at $($field.Left),$($field.Top) $($field.Width)x$($field.Height)"
+    # And the bar itself: on screen, next to that, above the window in front.
+    $found = [CadabraBar]::Find($cadabra.Id)
+    if (-not $found) { return "bar ($where): no bar window on screen" }
+    $b = $found.Split(',')
+    $ay = [int]$m.Groups[4].Value; $ah = [int]$m.Groups[6].Value
+    if ($b[4] -ne 'above') { return "bar ($where): the bar at $found is behind the window in front" }
+    if ([int]$b[2] -lt $field.Left -or [int]$b[0] -gt $field.Right -or [int]$b[3] -lt $ay - 120 -or [int]$b[1] -gt $ay + $ah + 120) {
+        return "bar ($where): the bar at $found isn't next to $($m.Value)"
+    }
+    Write-Host "bar ($where): ok, $($m.Value) in the field at $($field.Left),$($field.Top) $($field.Width)x$($field.Height); bar window $found"
     return $null
 }
 

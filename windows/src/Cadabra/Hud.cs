@@ -137,6 +137,8 @@ internal sealed class Hud : Form
         message = text;
         if (wasHidden) opacity = 0;
         if (!Visible) Show();
+        // Back on top of other always-on-top windows that came forward since (Show alone leaves the order).
+        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         tick.Start();
         Redraw(place: true);
     }
@@ -161,6 +163,8 @@ internal sealed class Hud : Form
         var at = BarPlacement.Origin(anchor?.Rect, size, screen.WorkingArea, (int)(Room * UiScale), UiScale);
         var bounds = new Rectangle(at, size);
         if (bounds != Bounds) Bounds = bounds;
+        if (Visible)
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     // MARK: Drawing
