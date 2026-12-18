@@ -60,15 +60,23 @@ function WaitFor([scriptblock] $condition, [int] $seconds, [string] $what) {
 
 $log = Join-Path $OutDir 'cadabra.log'
 $box = Join-Path $OutDir 'box.txt'
-# The test window rewrites box.txt as the text changes: a read that meets a write is tried again.
-function BoxText {
+# The test window rewrites box.txt as the text changes, and Cadabra appends to its log. Both are read sharing
+# them for writing: ReadAllText doesn't, and the window's write that met such a read threw (its error dialog then
+# took the focus mid-dictation, leaving half a draft in the box); Cadabra drops a log line it can't write.
+# A read that meets a write is tried again.
+function SharedText([string] $path) {
     for ($i = 0; $i -lt 10; $i++) {
-        try { if (Test-Path $box) { return [System.IO.File]::ReadAllText($box) } else { return '' } }
+        try {
+            if (-not (Test-Path $path)) { return '' }
+            $file = [System.IO.File]::Open($path, 'Open', 'Read', [System.IO.FileShare]'ReadWrite, Delete')
+            try { return (New-Object System.IO.StreamReader($file, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $file.Dispose() }
+        }
         catch [System.IO.IOException] { Start-Sleep -Milliseconds 50 }
     }
     return ''
 }
-function LogText { if (Test-Path $log) { [System.IO.File]::ReadAllText($log) } else { '' } }
+function BoxText { SharedText $box }
+function LogText { SharedText $log }
 
 # Settings as a first-time user would have them, minus the welcome balloon and sounds.
 '{ "onboarded": true, "sounds": false }' | Set-Content -Encoding UTF8 (Join-Path $data 'settings.json')

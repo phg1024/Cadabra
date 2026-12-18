@@ -10,10 +10,10 @@ var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, Font = new Font
 form.Controls.Add(box);
 // A multiline TextBox has no Ctrl+A of its own.
 box.KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.A) { box.SelectAll(); e.SuppressKeyPress = true; } };
-box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
+box.TextChanged += (_, _) => Save(output, box.Text);
 form.Shown += (_, _) =>
 {
-    File.WriteAllText(output, box.Text);
+    Save(output, box.Text);
     Front(form);
     box.Focus();
     box.SelectionStart = box.TextLength;
@@ -31,6 +31,24 @@ keep.Tick += (_, _) =>
 };
 keep.Start();
 Application.Run(form);
+
+// The test reads the file while this writes it. A write that met a read once threw here: WinForms' error dialog
+// (titled like this window) took the focus, and the rest of a live edit went to it, leaving half a draft in the box.
+// Written aside and moved over the file, so a read never finds it half written; tried again if a read has it open.
+static void Save(string path, string text)
+{
+    var aside = path + ".writing";
+    for (int i = 0; i < 50; i++)
+    {
+        try
+        {
+            File.WriteAllText(aside, text);
+            File.Move(aside, path, overwrite: true);
+            return;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(10); }
+    }
+}
 
 static void Front(Form form)
 {
