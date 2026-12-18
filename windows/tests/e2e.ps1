@@ -78,6 +78,23 @@ function SharedText([string] $path) {
 function BoxText { SharedText $box }
 function LogText { SharedText $log }
 
+# The recording bar goes just above the text being written into: the app logs what it found ("bar above the
+# text at x,y wxh"); that has to be inside the field that has the focus, as UI Automation sees it from here.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function BarCheck([string] $where) {
+    $lines = [regex]::Matches((LogText), 'bar (above the (\w+) at (-?\d+),(-?\d+) (\d+)x(\d+)|at the bottom[^\r\n]*)')
+    if ($lines.Count -eq 0) { return "bar ($where): nothing in the log" }
+    $m = $lines[$lines.Count - 1]
+    if (-not $m.Groups[2].Success) { return "bar ($where): $($m.Value)" }
+    $field = [System.Windows.Automation.AutomationElement]::FocusedElement.Current.BoundingRectangle
+    $x = [int]$m.Groups[3].Value + [int]$m.Groups[5].Value / 2; $y = [int]$m.Groups[4].Value + [int]$m.Groups[6].Value / 2
+    if ($x -lt $field.Left - 4 -or $x -gt $field.Right + 4 -or $y -lt $field.Top - 4 -or $y -gt $field.Bottom + 4) {
+        return "bar ($where): $($m.Value), not in the focused field at $($field.Left),$($field.Top) $($field.Width)x$($field.Height)"
+    }
+    Write-Host "bar ($where): ok, $($m.Value) in the field at $($field.Left),$($field.Top) $($field.Width)x$($field.Height)"
+    return $null
+}
+
 # Settings as a first-time user would have them, minus the welcome balloon and sounds.
 '{ "onboarded": true, "sounds": false }' | Set-Content -Encoding UTF8 (Join-Path $data 'settings.json')
 $env:CADABRA_DATA_DIR = $data
@@ -104,6 +121,7 @@ try {
     [CadabraKeys]::Key(0xA5, $false, $true)
     Start-Sleep -Milliseconds 1500
     Shot '1-recording'
+    if ($problem = BarCheck 'text box') { $failures += $problem }
     Start-Sleep -Milliseconds 1400
     $draft = BoxText
     if ($draft.Length -eq 0) { $failures += 'live preview: nothing was typed while talking' } else { Write-Host "live preview: ok ($draft)" }
@@ -192,6 +210,27 @@ try {
             $failures += "rewrite: $_"
         }
         Shot '8-rewritten'
+    }
+
+    # 6. In a web page (Chromium, as in browsers and Electron apps), where the old placement found nothing at the
+    #    end of the text: the bar goes above the textarea.
+    Stop-Process -Id $targetProcess.Id -Force
+    $targetProcess.WaitForExit()
+    $webBox = Join-Path $OutDir 'web.txt'
+    $targetProcess = Start-Process -FilePath $Target -ArgumentList "`"$webBox`"", '--web' -PassThru
+    try {
+        WaitFor { (Test-Path "$webBox.ready") -and ([CadabraKeys]::Foreground()) -eq 'Cadabra web target' } 40 'the web page'
+        Start-Sleep -Milliseconds 1000
+        [CadabraKeys]::Key(0xA5, $false, $true)
+        Start-Sleep -Milliseconds 1500
+        Shot '10-web-recording'
+        if ($problem = BarCheck 'web page') { $failures += $problem }
+        [CadabraKeys]::Key(0x1B, $false, $false); [CadabraKeys]::Key(0x1B, $true, $false)
+        Start-Sleep -Milliseconds 200
+        [CadabraKeys]::Key(0xA5, $true, $true)
+        Start-Sleep -Milliseconds 1500
+    } catch {
+        $failures += "web page: $_"
     }
 } finally {
     Shot '9-end'

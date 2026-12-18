@@ -31,6 +31,19 @@ internal sealed class Hud : Form
 
     const int LevelCount = 28;
 
+    BarPlacement.Anchor? anchor;
+
+    /// <summary>
+    /// What the bar goes above (the text being written into), found once per recording, as on the Mac: asked for at
+    /// every redraw, it took up to UI Automation's time limit each time on the UI thread, and the bar jumped as live
+    /// typing moved the caret.
+    /// </summary>
+    public BarPlacement.Anchor? Anchor
+    {
+        get => anchor;
+        set { anchor = value; if (mode != Mode.Hidden) Redraw(place: true); }
+    }
+
     /// <summary>The hint after the time, e.g. "release to finish".</summary>
     public string Hint { get; set; } = "";
 
@@ -141,26 +154,13 @@ internal sealed class Hud : Form
         Push(bitmap, opacity);
     }
 
-    /// <summary>Under the caret when the app says where it is; otherwise at the bottom of the screen in use.</summary>
+    /// <summary>Above the text being written into when the app says where it is; otherwise at the bottom of the screen in use.</summary>
     void Place(Size size)
     {
-        var caret = Uia.CaretRect();
-        var screen = caret is { } c ? Screen.FromPoint(c.Location) : Screen.FromHandle(Native.GetForegroundWindow());
-        var area = screen.WorkingArea;
-        int margin = (int)(Room * UiScale);
-        Point at;
-        if (caret is { } r && area.Contains(r.Location))
-        {
-            at = new Point(r.Left - size.Width / 2, r.Bottom + (int)(4 * UiScale));
-            if (at.Y + size.Height > area.Bottom) at.Y = r.Top - size.Height - (int)(4 * UiScale);
-        }
-        else
-        {
-            at = new Point(area.Left + (area.Width - size.Width) / 2, area.Bottom - size.Height - (int)(36 * UiScale) + margin);
-        }
-        at.X = Math.Clamp(at.X, area.Left - margin, Math.Max(area.Left - margin, area.Right - size.Width + margin));
-        at.Y = Math.Clamp(at.Y, area.Top - margin, Math.Max(area.Top - margin, area.Bottom - size.Height + margin));
-        Bounds = new Rectangle(at, size);
+        var screen = anchor is { } a ? Screen.FromRectangle(a.Rect) : Screen.FromHandle(Native.GetForegroundWindow());
+        var at = BarPlacement.Origin(anchor?.Rect, size, screen.WorkingArea, (int)(Room * UiScale), UiScale);
+        var bounds = new Rectangle(at, size);
+        if (bounds != Bounds) Bounds = bounds;
     }
 
     // MARK: Drawing

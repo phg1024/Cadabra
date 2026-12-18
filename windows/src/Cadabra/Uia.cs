@@ -103,9 +103,13 @@ internal static class Uia
         return context.IsEmpty ? null : context;
     }
 
-    /// <summary>Where the caret is on screen, if the app says.</summary>
-    public static System.Drawing.Rectangle? CaretRect()
+    /// <summary>
+    /// What the recording bar goes next to (<see cref="BarPlacement.Pick"/>): the text at the caret, the system caret,
+    /// or the focused field. Null when the app says none of them.
+    /// </summary>
+    public static BarPlacement.Anchor? BarAnchor(float scale)
     {
+        System.Drawing.Rectangle? caret = null;
         var hwnd = Native.GetForegroundWindow();
         var info = new Native.GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.GUITHREADINFO>() };
         uint thread = Native.GetWindowThreadProcessId(hwnd, out _);
@@ -114,24 +118,46 @@ internal static class Uia
             var point = new System.Drawing.Point(info.rcCaret.Left, info.rcCaret.Top);
             Native.ClientToScreen(info.hwndCaret, ref point);
             int h = Math.Max(info.rcCaret.Bottom - info.rcCaret.Top, 16);
-            return new System.Drawing.Rectangle(point, new System.Drawing.Size(2, h));
+            caret = new System.Drawing.Rectangle(point, new System.Drawing.Size(2, h));
         }
-        return Within<object>(() =>
+        var found = Within<Tuple<System.Drawing.Rectangle?, System.Drawing.Rectangle?>>(() =>
         {
             var field = AutomationElement.FocusedElement;
-            if (field == null || !field.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
-            var selection = text.GetSelection();
-            if (selection.Length == 0) return null;
-            var rects = selection[0].GetBoundingRectangles();
-            if (rects.Length == 0)
-            {
-                var probe = selection[0].Clone();
-                probe.ExpandToEnclosingUnit(TextUnit.Character);
-                rects = probe.GetBoundingRectangles();
-            }
-            if (rects.Length == 0 || rects[0].Height <= 0) return null;
-            var r = rects[0];
-            return (object)new System.Drawing.Rectangle((int)r.X, (int)r.Y, Math.Max(2, (int)r.Width), (int)r.Height);
-        }) as System.Drawing.Rectangle?;
+            if (field == null || field.Current.ProcessId == Environment.ProcessId) return null;
+            System.Drawing.Rectangle? text = null;
+            if (field.TryGetCurrentPattern(TextPattern.Pattern, out var p) && p is TextPattern pattern)
+                text = TextAtCaret(pattern);
+            var b = field.Current.BoundingRectangle;
+            System.Drawing.Rectangle? box = b.IsEmpty || double.IsInfinity(b.Width) ? null
+                : new System.Drawing.Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
+            return Tuple.Create(text, box);
+        });
+        return BarPlacement.Pick(found?.Item1, caret, found?.Item2, scale);
+    }
+
+    /// <summary>
+    /// Where the selection is, or for a plain caret the character before it (a caret alone often has no
+    /// rectangle), or after it at the very start.
+    /// </summary>
+    static System.Drawing.Rectangle? TextAtCaret(TextPattern pattern)
+    {
+        var selection = pattern.GetSelection();
+        if (selection.Length == 0) return null;
+        var rects = selection[0].GetBoundingRectangles();
+        if (rects.Length == 0)
+        {
+            var before = selection[0].Clone();
+            if (before.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -1) != 0)
+                rects = before.GetBoundingRectangles();
+        }
+        if (rects.Length == 0)
+        {
+            var after = selection[0].Clone();
+            after.ExpandToEnclosingUnit(TextUnit.Character);
+            rects = after.GetBoundingRectangles();
+        }
+        if (rects.Length == 0 || rects[0].Height <= 0) return null;
+        var r = rects[^1];   // the last line of a selection: where writing goes on
+        return new System.Drawing.Rectangle((int)r.X, (int)r.Y, Math.Max(2, (int)r.Width), (int)r.Height);
     }
 }

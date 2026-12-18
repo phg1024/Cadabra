@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 
 ApplicationConfiguration.Initialize();
 var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "testtarget.txt");
+if (args.Contains("--web")) { Web(output); return; }
 var form = new Form { Text = "Cadabra test target", Width = 900, Height = 420, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
 var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, Font = new Font("Microsoft YaHei UI", 14f), Text = args.Length > 1 ? args[1] : "" };
 form.Controls.Add(box);
@@ -48,6 +49,42 @@ static void Save(string path, string text)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(10); }
     }
+}
+
+// TestTarget <output file> --web: the same in a web page (WebView2, so Chromium, as in browsers and Electron apps),
+// a textarea near the bottom of the window as in chat apps.
+static void Web(string output)
+{
+    var form = new Form { Text = "Cadabra web target", Width = 900, Height = 420, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+    var web = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill };
+    form.Controls.Add(web);
+    const string page = """
+        <!doctype html><meta charset="utf-8">
+        <body style="margin:0;height:100vh;display:flex;flex-direction:column;justify-content:flex-end;font:18px sans-serif">
+        <textarea id="t" rows="2" style="margin:24px;font:inherit" aria-label="Message"></textarea>
+        <script>
+          const t = document.getElementById('t');
+          t.focus();
+          t.addEventListener('input', () => chrome.webview.postMessage(t.value));
+        </script>
+        """;
+    void FocusText() { web.Focus(); _ = web.CoreWebView2?.ExecuteScriptAsync("document.getElementById('t').focus()"); }
+    form.Shown += async (_, _) =>
+    {
+        Save(output, "");
+        await web.EnsureCoreWebView2Async();
+        web.CoreWebView2.WebMessageReceived += (_, e) => Save(output, e.TryGetWebMessageAsString());
+        web.CoreWebView2.NavigationCompleted += (_, _) =>
+        {
+            Front(form); FocusText();
+            File.WriteAllText(output + ".ready", "");
+        };
+        web.NavigateToString(page);
+    };
+    var keep = new System.Windows.Forms.Timer { Interval = 500 };
+    keep.Tick += (_, _) => { if (GetForegroundWindow() != form.Handle) { Front(form); FocusText(); } };
+    keep.Start();
+    Application.Run(form);
 }
 
 static void Front(Form form)

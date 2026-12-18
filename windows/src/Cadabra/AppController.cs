@@ -237,6 +237,7 @@ internal sealed class AppController : IDisposable
         current = new Dictation(id, target) { Live = live, Drafted = live };
         open[id] = current;
         hud.LiveText = "";
+        PlaceBar(current);
         if (Prefs.LivePreview != LivePreview.Off) previewTimer.Start();
         UpdateHint();
         Cadabra.Log.Write(mode == Mode.Rewrite ? "recording an instruction" : "recording");
@@ -244,6 +245,27 @@ internal sealed class AppController : IDisposable
         feedbackTimer.Start();
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// Finds what the bar goes above, off the UI thread (UI Automation may take a while), while the bar waits its
+    /// moment to appear; once per recording, so the bar stays put as live typing moves the caret.
+    /// </summary>
+    void PlaceBar(Dictation session)
+    {
+        hud.Anchor = null;
+        float scale = hud.DeviceDpi / 96f;
+        _ = Task.Run(() =>
+        {
+            var anchor = Uia.BarAnchor(scale);
+            ui.Post(_ =>
+            {
+                if (current != session) return;
+                hud.Anchor = anchor;
+                Cadabra.Log.Write(anchor is { } a ? $"bar above the {a.Source} at {a.Rect.X},{a.Rect.Y} {a.Rect.Width}x{a.Rect.Height}"
+                                                  : "bar at the bottom: the app doesn't say where its text is");
+            }, null);
+        });
     }
 
     void UpdateHint()

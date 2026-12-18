@@ -475,3 +475,73 @@ public class PreviewGateTests
     public void OnceStartedEveryReadingIsShown() =>
         Assert.True(PreviewGate.Shows(Reading("你去看一下 yeah", 0.4f), started: true));
 }
+
+/// <summary>
+/// Where the recording bar goes on Windows. It went below the caret when the system caret or the character after
+/// the caret had a rectangle, else to the bottom of the screen: at the end of the text (where dictation mostly goes)
+/// in browsers and most modern apps neither has one, so the bar seldom found the field. Now as on the Mac.
+/// </summary>
+public class BarPlacementTests
+{
+    static readonly System.Drawing.Rectangle Screen = new(0, 0, 1920, 1040);
+    static readonly System.Drawing.Size Bar = new(400, 70);   // with 12 px of shadow room on each side
+    const int Room = 12;
+
+    [Fact]
+    public void TheTextAtTheCaretComesFirstThenTheCaretThenAnInputBoxSizedField()
+    {
+        var text = new System.Drawing.Rectangle(500, 600, 12, 24);
+        var caret = new System.Drawing.Rectangle(510, 600, 2, 24);
+        var field = new System.Drawing.Rectangle(300, 580, 800, 60);
+        Assert.Equal(new BarPlacement.Anchor(text, "text"), BarPlacement.Pick(text, caret, field, 1));
+        Assert.Equal(new BarPlacement.Anchor(caret, "caret"), BarPlacement.Pick(null, caret, field, 1));
+        Assert.Equal(new BarPlacement.Anchor(field, "field"), BarPlacement.Pick(null, null, field, 1));
+        Assert.Null(BarPlacement.Pick(null, null, null, 1));
+    }
+
+    [Fact]
+    public void ADocumentSizedFieldOrAnEmptyRectangleIsNoAnchor()
+    {
+        Assert.Null(BarPlacement.Pick(null, null, new System.Drawing.Rectangle(0, 80, 1200, 900), 1));
+        Assert.NotNull(BarPlacement.Pick(null, null, new System.Drawing.Rectangle(0, 80, 1200, 400), 2));   // 200 at 96 DPI
+        Assert.Null(BarPlacement.Pick(new System.Drawing.Rectangle(500, 600, 0, 0), null, null, 1));
+        // a caret some apps leave at the corner of the screen
+        Assert.Null(BarPlacement.Pick(null, new System.Drawing.Rectangle(0, 0, 2, 16), null, 1));
+    }
+
+    [Fact]
+    public void TheBarSitsJustAboveTheAnchorCenteredOnIt()
+    {
+        var anchor = new System.Drawing.Rectangle(500, 600, 200, 40);
+        var at = BarPlacement.Origin(anchor, Bar, Screen, Room, 1);
+        Assert.Equal(600 - 4, at.Y + Bar.Height - Room);   // the bar's bottom, 4 px above the anchor
+        Assert.Equal(600, at.X + Bar.Width / 2);            // centered on it
+    }
+
+    [Fact]
+    public void BelowItWhenTheScreenEndsFirst()
+    {
+        var anchor = new System.Drawing.Rectangle(500, 20, 200, 30);
+        var at = BarPlacement.Origin(anchor, Bar, Screen, Room, 1);
+        Assert.Equal(20 + 30 + 4, at.Y + Room);   // the bar's top, 4 px below the anchor
+    }
+
+    [Fact]
+    public void ItStaysOnTheScreenAtTheEdges()
+    {
+        var at = BarPlacement.Origin(new System.Drawing.Rectangle(1900, 600, 2, 20), Bar, Screen, Room, 1);
+        Assert.Equal(1920 - Bar.Width + Room, at.X);
+        at = BarPlacement.Origin(new System.Drawing.Rectangle(5, 600, 2, 20), Bar, Screen, Room, 1);
+        Assert.Equal(-Room, at.X);
+    }
+
+    [Fact]
+    public void WithoutAnAnchorItGoesToTheBottomMiddle()
+    {
+        var at = BarPlacement.Origin(null, Bar, Screen, Room, 1);
+        Assert.Equal((1920 - Bar.Width) / 2, at.X);
+        Assert.True(at.Y > 900);
+        // an anchor on another screen doesn't count here
+        Assert.Equal(at, BarPlacement.Origin(new System.Drawing.Rectangle(3000, 600, 2, 20), Bar, Screen, Room, 1));
+    }
+}
