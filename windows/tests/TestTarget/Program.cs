@@ -5,7 +5,15 @@ using System.Runtime.InteropServices;
 
 ApplicationConfiguration.Initialize();
 var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "testtarget.txt");
-if (args.Contains("--web")) { Web(output); return; }
+if (args.Contains("--web"))
+{
+    // WebView2 needs a single-threaded apartment, which top-level statements don't give the main thread.
+    var thread = new Thread(() => Web(output));
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    thread.Join();
+    return;
+}
 var form = new Form { Text = "Cadabra test target", Width = 900, Height = 420, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
 var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, Font = new Font("Microsoft YaHei UI", 14f), Text = args.Length > 1 ? args[1] : "" };
 form.Controls.Add(box);

@@ -505,6 +505,10 @@ public class BarPlacementTests
         Assert.Null(BarPlacement.Pick(null, null, new System.Drawing.Rectangle(0, 80, 1200, 900), 1));
         Assert.NotNull(BarPlacement.Pick(null, null, new System.Drawing.Rectangle(0, 80, 1200, 400), 2));   // 200 at 96 DPI
         Assert.Null(BarPlacement.Pick(new System.Drawing.Rectangle(500, 600, 0, 0), null, null, 1));
+        // an empty Win32 text box answers with all of itself for the character at the caret
+        var whole = new System.Drawing.Rectangle(72, 183, 880, 377);
+        var caret = new System.Drawing.Rectangle(72, 185, 2, 20);
+        Assert.Equal(new BarPlacement.Anchor(caret, "caret"), BarPlacement.Pick(whole, caret, whole, 1));
         // a caret some apps leave at the corner of the screen
         Assert.Null(BarPlacement.Pick(null, new System.Drawing.Rectangle(0, 0, 2, 16), null, 1));
     }

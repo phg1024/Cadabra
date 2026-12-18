@@ -14,6 +14,9 @@ public static class BarPlacement
     /// <summary>A field taller than this (at 96 DPI) is a document, not an input box: the bar doesn't go above all of it.</summary>
     public const int TallestField = 240;
 
+    /// <summary>Text taller than this (at 96 DPI) isn't a line at the caret.</summary>
+    public const int TallestLine = 80;
+
     /// <summary>
     /// The text at the caret (the selection, or the character before the caret) as UI Automation gives it, else the
     /// system caret, else the focused field when it's input-box sized. Empty or off-screen rectangles don't count.
@@ -21,7 +24,8 @@ public static class BarPlacement
     public static Anchor? Pick(Rectangle? text, Rectangle? caret, Rectangle? field, float scale)
     {
         static bool Usable(Rectangle? r) => r is { Width: >= 0, Height: > 0 } v && !(v.X == 0 && v.Y == 0 && v.Width <= 2);
-        if (Usable(text)) return new(text!.Value, "text");
+        // An empty text box gives its whole self as "the character at the caret".
+        if (Usable(text) && text!.Value.Height <= TallestLine * scale) return new(text.Value, "text");
         if (Usable(caret)) return new(caret!.Value, "caret");
         if (Usable(field) && field!.Value.Height <= TallestField * scale) return new(field.Value, "field");
         return null;
