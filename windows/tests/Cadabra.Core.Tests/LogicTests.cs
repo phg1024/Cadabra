@@ -549,3 +549,85 @@ public class BarPlacementTests
         Assert.Equal(at, BarPlacement.Origin(new System.Drawing.Rectangle(3000, 600, 2, 20), Bar, Screen, Room, 1));
     }
 }
+
+/// <summary>
+/// Pieces of a growing recording are read once (see ReadCache): only while they are the very same samples. Live
+/// typing read the whole recording again every 0.8 s and slowed down as the talk went on (1.3 s per read at 90 s
+/// on the Mac); now each read takes about the same however long the talk.
+/// </summary>
+public class ReadCacheTests
+{
+    static readonly float[] Audio = Enumerable.Range(0, 100).Select(i => i / 100f).ToArray();
+
+    [Fact]
+    public void TheSameSamplesAreReadOnce()
+    {
+        var cache = new ReadCache<int>();
+        int reads = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            cache.Begin();
+            Assert.Equal(7, cache.Value(Audio, 0, 40, "auto", _ => { reads++; return 7; }));
+            cache.End();
+        }
+        Assert.Equal(1, reads);
+        Assert.Equal(1, cache.Hits);
+    }
+
+    [Fact]
+    public void TheReadGetsThePieceAlone()
+    {
+        var cache = new ReadCache<float[]>();
+        cache.Begin();
+        Assert.Equal(Audio[40..80], cache.Value(Audio, 40, 80, "", s => s));
+        cache.End();
+    }
+
+    [Fact]
+    public void OtherSamplesInTheSamePlaceAreReadAgain()
+    {
+        var cache = new ReadCache<int>();
+        cache.Begin(); cache.Value(Audio, 0, 40, "", _ => 1); cache.End();
+        var other = (float[])Audio.Clone();
+        other[10] = 0.5f;   // a new recording
+        cache.Begin();
+        Assert.Equal(2, cache.Value(other, 0, 40, "", _ => 2));
+        Assert.Equal(0, cache.Hits);
+        cache.End();
+    }
+
+    [Fact]
+    public void AReadInAnotherPlaceOrWithOtherHotwordsIsNotReused()
+    {
+        var cache = new ReadCache<int>();
+        cache.Begin(); cache.Value(Audio, 0, 40, "auto", _ => 1); cache.End();
+        cache.Begin();
+        Assert.Equal(2, cache.Value(Audio, 0, 41, "auto", _ => 2));   // the piece grew
+        Assert.Equal(3, cache.Value(Audio, 0, 40, "auto\nCadabra", _ => 3));
+        Assert.Equal(0, cache.Hits);
+        cache.End();
+    }
+
+    [Fact]
+    public void ReadsTheLastRecognitionDidntUseAreDropped()
+    {
+        var cache = new ReadCache<int>();
+        cache.Begin(); cache.Value(Audio, 0, 40, "", _ => 1); cache.Value(Audio, 40, 80, "", _ => 2); cache.End();
+        Assert.Equal(2, cache.Count);
+        cache.Begin(); cache.Value(Audio, 0, 40, "", _ => 9); cache.End();
+        Assert.Equal(1, cache.Count);
+        int reads = 0;
+        cache.Begin(); cache.Value(Audio, 40, 80, "", _ => { reads++; return 2; }); cache.End();
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public void AFailedReadIsntKept()
+    {
+        var cache = new ReadCache<int>();
+        cache.Begin();
+        Assert.Throws<InvalidOperationException>(() => cache.Value(Audio, 0, 40, "", _ => throw new InvalidOperationException()));
+        cache.End();
+        Assert.Equal(0, cache.Count);
+    }
+}

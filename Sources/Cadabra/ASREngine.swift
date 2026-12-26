@@ -42,6 +42,11 @@ final class ASREngine: @unchecked Sendable {
     /// The word memory in use (core/src/memory.rs), and the hints the recording being read has collected.
     private var memory: WordMemoryHandle?
     private var hints: [MemoryHint] = []
+    /// One piece's read: how sure, the tokens, when they're said, what the word memory found.
+    private struct PieceRead { let sure: [Float]; let tokens: [Int]; let times: [Double]?; let hints: [MemoryHint] }
+    private var pieceReads = ReadCache<PieceRead>()
+    /// Bumped when the word memory changes, so reads made with the old one aren't reused.
+    private var memoryVersion = 0
 
     /// The bundled model, or CADABRA_MODEL_DIR, or models/ in the current directory (for `swift run`).
     static func defaultModelDirectory() -> URL? {
@@ -62,6 +67,7 @@ final class ASREngine: @unchecked Sendable {
             if let old = self.recognizer { SherpaOnnxDestroyOfflineRecognizer(old) }
             self.recognizer = nil
             self.net = nil
+            self.pieceReads = ReadCache()
             self.language = language
             self.loadError = nil
             if ProcessInfo.processInfo.environment["CADABRA_ASR"] != "sherpa", let dir = modelDirectory {
@@ -87,6 +93,7 @@ final class ASREngine: @unchecked Sendable {
     func useMemory(_ data: Data?, completion: (([RememberedWord]) -> Void)? = nil) {
         queue.async {
             self.memory = nil
+            self.memoryVersion += 1
             guard let data, !data.isEmpty, let net = self.net, net.givesEncoder,
                   let handle = WordMemoryHandle(pieces: net.pieces), let words = handle.load(data) else {
                 completion?([])
@@ -96,6 +103,12 @@ final class ASREngine: @unchecked Sendable {
             completion?(words)
         }
     }
+
+    /// How many piece reads the last recognition took from the one before (see `ReadCache`).
+    var reusedReads: Int { queue.sync { pieceReads.hits } }
+
+    /// Reads everything afresh next time (for tests: the same words either way).
+    func forgetReads() { queue.sync { pieceReads = ReadCache() } }
 
     /// `hotwords`: the user's own words, favoured where the model was unsure (see `HotwordDecoder`).
     func transcribe(_ samples: [Float], hotwords: [String] = []) async throws -> Transcript {
@@ -123,12 +136,23 @@ final class ASREngine: @unchecked Sendable {
         var sure: [Float] = []
         if let net {
             var reads: [[String: Any]] = []
+            let context = [language.rawValue, String(memoryVersion)] + hotwords
+            pieceReads.begin()
+            defer { pieceReads.end() }
             for piece in pieces {
-                let (scores, tokens) = try self.tokens(Array(samples[piece.read]), with: net, hotwords: hotwords)
-                sure += SenseVoiceNet.sureness(scores)
-                var read: [String: Any] = ["start": piece.read.lowerBound, "keepFrom": piece.keepFrom, "tokens": tokens]
+                let done = try pieceReads.value(samples[piece.read], context: context) { audio in
+                    let before = hints.count
+                    let (scores, tokens) = try self.tokens(audio, with: net, hotwords: hotwords)
+                    let found = Array(hints[before...])
+                    hints.removeLast(found.count)   // added below, as for a kept read
+                    return PieceRead(sure: SenseVoiceNet.sureness(scores), tokens: tokens, times: Self.times(tokens, of: scores),
+                                     hints: found)
+                }
+                hints += done.hints
+                sure += done.sure
+                var read: [String: Any] = ["start": piece.read.lowerBound, "keepFrom": piece.keepFrom, "tokens": done.tokens]
                 if piece.keepTo.isFinite { read["keepTo"] = piece.keepTo }
-                if let times = Self.times(tokens, of: scores) { read["times"] = times }
+                if let times = done.times { read["times"] = times }
                 reads.append(read)
             }
             let tokens = Core.text(["op": "stitch", "reads": reads]) as? [Int]

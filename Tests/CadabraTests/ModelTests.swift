@@ -41,6 +41,45 @@ struct SpeechModelTests {
         #expect(text.components(separatedBy: "presented him").count - 1 == 4)
     }
 
+    /// While talking, the recording is recognized again and again from its start; the pieces it has grown past are
+    /// read once (`ReadCache`), so each time only the end is read, however long the talk: with the very same words
+    /// as reading all of it afresh. Live typing slowed down as the talk went on (1.3 s per read at 90 s).
+    @Test(.enabled(if: modelDirectory != nil))
+    func aGrowingRecordingReadsOnlyItsEndWithTheSameWords() async throws {
+        let engine = ASREngine()
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            engine.load(modelDirectory: Self.modelDirectory, language: .auto) { error in
+                if let error { done.resume(throwing: error) } else { done.resume() }
+            }
+        }
+        let zh = try AudioFile.load16kMono(Self.modelDirectory!.appendingPathComponent("test_wavs/zh.wav"))
+        let en = try AudioFile.load16kMono(Self.modelDirectory!.appendingPathComponent("test_wavs/en.wav"))
+        let pause = [Float](repeating: 0, count: ASREngine.sampleRate * 2 / 5)
+        let once = zh + pause + en + pause
+        let all = once + once + once   // about 39 s
+        var reused = 0
+        for seconds in stride(from: 13.0, through: Double(all.count) / Double(ASREngine.sampleRate), by: 0.8) {
+            let samples = Array(all.prefix(Int(seconds * Double(ASREngine.sampleRate))))
+            let grown = try await engine.transcribe(samples).text
+            reused = max(reused, engine.reusedReads)
+            if Int(seconds * 10) % 64 < 8 {   // now and then (each fresh read takes a while): the same as afresh
+                let fresh = ASREngine()
+                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                    fresh.load(modelDirectory: Self.modelDirectory, language: .auto) { _ in done.resume() }
+                }
+                #expect(try await fresh.transcribe(samples).text == grown, "at \(seconds) s")
+            }
+        }
+        #expect(reused >= 3)
+        // The whole recording, as when the key is let go: the same as afresh, mostly from what was read already.
+        let final = try await engine.transcribe(all).text
+        #expect(engine.reusedReads >= 3)
+        engine.forgetReads()
+        #expect(try await engine.transcribe(all).text == final)
+        #expect(engine.reusedReads == 0)
+        #expect(final.components(separatedBy: "presented him").count - 1 == 3)
+    }
+
     /// What this model gives (the same as sherpa-onnx's own examples).
     static let expected = [
         "zh": "开饭时间早上9点至下午5点。",

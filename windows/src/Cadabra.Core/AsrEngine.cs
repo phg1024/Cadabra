@@ -38,6 +38,12 @@ public sealed class AsrEngine : IDisposable
     SenseVoiceNet? net;
     Language language = Language.Auto;
     (List<string> Words, HotwordDecoder Decoder)? decoder;
+    /// <summary>One piece's read: how sure, the tokens, when they're said.</summary>
+    sealed record PieceRead(List<float> Sure, List<int> Tokens, List<double>? Times);
+    ReadCache<PieceRead> pieceReads = new();
+
+    /// <summary>How many piece reads the last recognition took from the one before (see <see cref="ReadCache{T}"/>).</summary>
+    public int ReusedReads => pieceReads.Hits;
 
     /// <summary>CADABRA_MODEL_DIR, or the model folder next to the app, or models\ under the current directory.</summary>
     public static string? DefaultModelDirectory()
@@ -56,6 +62,7 @@ public sealed class AsrEngine : IDisposable
         {
             net?.Dispose();
             net = null;
+            pieceReads = new();
             decoder?.Decoder.Dispose();
             decoder = null;
             this.language = language;
@@ -91,20 +98,30 @@ public sealed class AsrEngine : IDisposable
         var clock = Stopwatch.StartNew();
         var reads = new JsonArray();
         var sure = new List<float>();
-        foreach (var piece in pieces)
+        var context = string.Join("\n", hotwords.Prepend(language.Code()));
+        pieceReads.Begin();
+        try
         {
-            var (scores, tokens) = Tokens(samples[piece.Start..piece.End], hotwords);
-            sure.AddRange(SenseVoiceNet.Sureness(scores));
-            var read = new JsonObject
+            foreach (var piece in pieces)
             {
-                ["start"] = piece.Start,
-                ["keepFrom"] = piece.KeepFrom,
-                ["tokens"] = new JsonArray(tokens.Select(t => (JsonNode?)t).ToArray()),
-            };
-            if (piece.KeepTo is double to) read["keepTo"] = to;
-            if (Times(tokens, scores) is { } times) read["times"] = new JsonArray(times.Select(t => (JsonNode?)t).ToArray());
-            reads.Add(read);
+                var done = pieceReads.Value(samples, piece.Start, piece.End, context, audio =>
+                {
+                    var (scores, tokens) = Tokens(audio, hotwords);
+                    return new PieceRead(SenseVoiceNet.Sureness(scores).ToList(), tokens, Times(tokens, scores));
+                });
+                sure.AddRange(done.Sure);
+                var read = new JsonObject
+                {
+                    ["start"] = piece.Start,
+                    ["keepFrom"] = piece.KeepFrom,
+                    ["tokens"] = new JsonArray(done.Tokens.Select(t => (JsonNode?)t).ToArray()),
+                };
+                if (piece.KeepTo is double to) read["keepTo"] = to;
+                if (done.Times is { } times) read["times"] = new JsonArray(times.Select(t => (JsonNode?)t).ToArray());
+                reads.Add(read);
+            }
         }
+        finally { pieceReads.End(); }
         var stitched = CoreLib.Text(new JsonObject { ["op"] = "stitch", ["reads"] = reads }) as JsonArray;
         var all = stitched?.Select(t => t!.GetValue<int>()).ToList()
             ?? WholePieces(pieces).SelectMany(i => reads[i]!["tokens"]!.AsArray().Select(t => t!.GetValue<int>())).ToList();

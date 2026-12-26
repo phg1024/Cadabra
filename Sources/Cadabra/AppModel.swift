@@ -43,7 +43,7 @@ final class AppModel: ObservableObject {
     static let maxRecording: TimeInterval = 300
     /// While recording, the words so far are recognized this often, from at most the last `previewWindow`
     /// seconds: the bar shows only the end of them, and a long recording shouldn't cost more each time.
-    static let previewEvery: TimeInterval = 0.8
+    nonisolated static let previewEvery: TimeInterval = 0.8
     static let previewWindow: TimeInterval = 15
     /// How sure the model must be of its words before the first of them are shown or typed, by how much has been
     /// recorded. Over the moment of silence or breath after the key it wrote "Yeah." (on 30% of 2,223 saved

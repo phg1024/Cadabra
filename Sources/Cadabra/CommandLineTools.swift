@@ -15,6 +15,8 @@ import SwiftUI
 ///   Cadabra --word-memory-study [training folder] [out.json]   the word memory's study on saved training samples,
 ///                                      as the app runs it now and then (prints the report; the JSON to out.json)
 ///   Cadabra --speech-check <a.wav> [...]   the model's tags, reading and sureness per file (CADABRA_HEAD=<s>: the start only)
+///   Cadabra --live-check <a.wav>      replays a recording as the live preview reads it (every 0.8 s from the start):
+///                                      the time each read takes, and whether the end reads as afresh
 enum CommandLineTools {
     static func run(_ args: [String]) -> Bool {
         guard args.count > 1 else { return false }
@@ -30,6 +32,8 @@ enum CommandLineTools {
             translate(Array(args.dropFirst(2)))
         case "--make-icon" where args.count > 2:
             MainActor.assumeIsolated { makeIcon(URL(fileURLWithPath: args[2])) }
+        case "--live-check" where args.count > 2:
+            liveCheck(args[2])
         case "--speech-check" where args.count > 2:
             speechCheck(Array(args.dropFirst(2)))
         case "--microphones":
@@ -143,6 +147,40 @@ enum CommandLineTools {
 
     /// For each file: the model's tags, its best reading, and how sure it was of what it wrote, least and on average
     /// (tab-separated). CADABRA_HEAD=0.8 reads only the first 0.8 s, as the recording bar's first preview does.
+    private static func liveCheck(_ file: String) {
+        guard let model = ASREngine.defaultModelDirectory(), let all = try? AudioFile.load16kMono(URL(fileURLWithPath: file)) else { exit(1) }
+        func loaded() -> ASREngine {
+            let engine = ASREngine()
+            let done = DispatchSemaphore(value: 0)
+            engine.load(modelDirectory: model, language: .auto) { _ in done.signal() }
+            done.wait()
+            return engine
+        }
+        let engine = loaded()
+        func read(_ samples: [Float], with engine: ASREngine) -> (String, Double) {
+            let done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var result = ("", 0.0)
+            Task.detached {
+                let start = Date()
+                let text = (try? await engine.transcribe(samples).text) ?? "error"
+                result = (text, Date().timeIntervalSince(start))
+                done.signal()
+            }
+            done.wait()
+            return result
+        }
+        let rate = Double(ASREngine.sampleRate), seconds = Double(all.count) / rate
+        var worst = 0.0, mark = 10.0
+        for at in stride(from: 1.0, through: seconds, by: AppModel.previewEvery) {
+            let (_, took) = read(Array(all.prefix(Int(at * rate))), with: engine)
+            worst = max(worst, took)
+            if at >= mark { print(String(format: "%5.1f s: read in %4.0f ms (slowest so far %4.0f ms), %d pieces reused", at, took * 1000, worst * 1000, engine.reusedReads)); mark += 10 }
+        }
+        let (final, took) = read(all, with: engine)
+        let (fresh, freshTook) = read(all, with: loaded())
+        print(String(format: "end (%.1f s): %4.0f ms, afresh %4.0f ms, %@", seconds, took * 1000, freshTook * 1000, final == fresh ? "same words" : "DIFFERENT words"))
+    }
+
     private static func speechCheck(_ files: [String]) {
         guard let model = ASREngine.defaultModelDirectory(), let net = try? SenseVoiceNet(modelDirectory: model) else { exit(1) }
         for file in files {
