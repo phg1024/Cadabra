@@ -142,12 +142,35 @@ enum TextInjector {
         return await ClipboardSwap.general.copySelection() ?? ""
     }
 
-    /// Where the recording bar goes (AppKit coordinates): the line with the caret, or failing that a field small
-    /// enough to stand for it (not a whole editor). Nil when the app doesn't say; `note` says what was found, for the log.
+    /// Where the recording bar goes (AppKit coordinates): an input box, or failing that the line with the caret
+    /// (see BarAnchor.pick). Nil when the app doesn't say; `note` says what was found, for the log.
     @MainActor
-    static func barAnchor() -> (rect: NSRect?, note: String) {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else { return (nil, "Cadabra is in front") }
-        guard let element = focusedElement() else { return (nil, "no focused element") }
+    static func barAnchor() -> (rect: NSRect?, anchor: BarAnchor?, note: String) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else { return (nil, nil, "Cadabra is in front") }
+        guard let element = focusedElement() else { return (nil, nil, "no focused element") }
+        let found = anchorParts(of: element)
+        guard let anchor = BarAnchor.pick(text: found.text, field: found.field) else {
+            return (nil, nil, "the focused \(role(of: element)) isn't an input box (\(found.field.map(describe) ?? "no frame"))")
+        }
+        guard let rect = appKitRect(anchor.rect) else { return (nil, nil, "\(anchor.source.rawValue) is off the screens") }
+        return (rect, anchor, "above \(anchor.source.rawValue) at \(describe(anchor.rect))")
+    }
+
+    /// Where the bar should be now in `pid`, during a recording that put it next to `previous` (see BarAnchor.follow):
+    /// what has focus, else, for an app that keeps no element focused, the window's only input box. Off the main thread.
+    nonisolated static func followAnchor(pid: pid_t, previous: BarAnchor) -> BarAnchor? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        if let element = focused(in: AXUIElementCreateSystemWide()) ?? focused(in: app) {
+            let found = anchorParts(of: element)
+            if let anchor = BarAnchor.follow(previous, text: found.text, field: found.field) { return anchor }
+        }
+        guard previous.source == .onlyInput, let rect = onlyInput(pid: pid) else { return nil }
+        return BarAnchor(rect: rect, source: .onlyInput)
+    }
+
+    /// The bounds of the text at the caret (the character before it when nothing is selected) and the element's frame.
+    nonisolated private static func anchorParts(of element: AXUIElement) -> (text: CGRect?, field: CGRect?) {
         var text: CGRect?
         var range: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
@@ -166,12 +189,7 @@ enum TextInjector {
                 }
             }
         }
-        let field = frame(of: element)
-        guard let anchor = BarAnchor.pick(text: text, field: field) else {
-            return (nil, "the focused \(role(of: element)) isn't an input box (\(field.map(describe) ?? "no frame"))")
-        }
-        guard let rect = appKitRect(anchor.rect) else { return (nil, "\(anchor.source.rawValue) is off the screens") }
-        return (rect, "above \(anchor.source.rawValue) at \(describe(anchor.rect))")
+        return (text, frame(of: element))
     }
 
     /// The only input box in the front window of `pid` (accessibility coordinates), when it has exactly one: for when the
@@ -248,7 +266,7 @@ enum TextInjector {
         return CGRect(origin: p, size: s)
     }
 
-    private static func role(of element: AXUIElement) -> String {
+    nonisolated private static func role(of element: AXUIElement) -> String {
         var role: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success ? (role as? String ?? "element") : "element"
     }

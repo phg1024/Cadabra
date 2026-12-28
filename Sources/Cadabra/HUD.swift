@@ -38,6 +38,20 @@ final class HUDController {
         if let panel, panel.isVisible { place(panel) }
     }
 
+    /// The place moved during a recording (the input box grew with what's typed): the bar follows it, except for
+    /// a small move along the line (see BarAnchor.shouldMove).
+    func follow(to anchor: NSRect) {
+        guard let panel, panel.isVisible,
+              let frame = NSScreen.screens.first(where: { $0.frame.intersects(anchor) })?.visibleFrame else { return }
+        let wanted = Self.origin(near: anchor, in: frame)
+        guard BarAnchor.shouldMove(from: panel.frame.origin, to: wanted) else { return }
+        self.anchor = anchor
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            panel.animator().setFrameOrigin(wanted)
+        }
+    }
+
     func show(_ kind: HUDState.Kind) {
         hideWork?.cancel()
         generation += 1

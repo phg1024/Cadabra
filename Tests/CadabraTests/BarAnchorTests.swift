@@ -6,9 +6,52 @@ import Testing
 @Suite struct BarAnchorTests {
     let composer = CGRect(x: 1138, y: 1620, width: 716, height: 21)
 
-    @Test func theTextAtTheCaretWinsWhenItIsInTheField() {
+    @Test func anInputBoxWinsOverTheCaretInIt() {
+        // Above the whole box, not the caret's line: in a box of several lines that would cover the ones above it.
         let char = CGRect(x: 1400, y: 1622, width: 9, height: 17)
-        #expect(BarAnchor.pick(text: char, field: composer) == BarAnchor(rect: char, source: .text))
+        #expect(BarAnchor.pick(text: char, field: composer) == BarAnchor(rect: composer, source: .field))
+        let grown = CGRect(x: 1138, y: 1300, width: 716, height: 341)
+        let lastLine = CGRect(x: 1200, y: 1620, width: 9, height: 17)
+        #expect(BarAnchor.pick(text: lastLine, field: grown) == BarAnchor(rect: grown, source: .field))
+    }
+
+    @Test func inADocumentTheCaretLineIsTaken() {
+        let editor = CGRect(x: 0, y: 40, width: 1200, height: 1100)
+        let char = CGRect(x: 300, y: 600, width: 9, height: 17)
+        #expect(BarAnchor.pick(text: char, field: editor) == BarAnchor(rect: char, source: .text))
+    }
+
+    @Test func theBarFollowsAGrowingBox() {
+        // The Claude app's input box grows upwards as lines are typed into it.
+        let start = BarAnchor(rect: composer, source: .field)
+        let caret = CGRect(x: 1400, y: 1622, width: 9, height: 17)
+        let taller = CGRect(x: 1138, y: 1480, width: 716, height: 161)
+        #expect(BarAnchor.follow(start, text: caret, field: taller) == BarAnchor(rect: taller, source: .field))
+        // Past an input box's size it stays the anchor (the bar doesn't drop onto the caret line in it)...
+        let tall = CGRect(x: 1138, y: 1000, width: 716, height: 641)
+        #expect(BarAnchor.follow(start, text: caret, field: tall) == BarAnchor(rect: tall, source: .field))
+        // ...but not once it's the size of a page.
+        let page = CGRect(x: 267, y: 45, width: 1394, height: 1563)
+        #expect(BarAnchor.follow(start, text: caret, field: page) == BarAnchor(rect: caret, source: .text))
+        // The window's only input box keeps its source.
+        let only = BarAnchor(rect: composer, source: .onlyInput)
+        #expect(BarAnchor.follow(only, text: nil, field: taller) == BarAnchor(rect: taller, source: .onlyInput))
+    }
+
+    @Test func aCaretLineIsFollowedFromLineToLine() {
+        let editor = CGRect(x: 0, y: 40, width: 1200, height: 1100)
+        let first = BarAnchor(rect: CGRect(x: 300, y: 600, width: 9, height: 17), source: .text)
+        let next = CGRect(x: 20, y: 620, width: 9, height: 17)
+        #expect(BarAnchor.follow(first, text: next, field: editor) == BarAnchor(rect: next, source: .text))
+    }
+
+    @Test func theBarMovesUpAndDownButNotWithEachWord() {
+        let at = CGPoint(x: 800, y: 400)
+        #expect(BarAnchor.shouldMove(from: at, to: CGPoint(x: 800, y: 520)))     // the box grew
+        #expect(BarAnchor.shouldMove(from: at, to: CGPoint(x: 800, y: 383)))     // the caret went a line down
+        #expect(!BarAnchor.shouldMove(from: at, to: CGPoint(x: 809, y: 400)))    // a word further along
+        #expect(!BarAnchor.shouldMove(from: at, to: at))
+        #expect(BarAnchor.shouldMove(from: at, to: CGPoint(x: 300, y: 400)))     // somewhere else on the line
     }
 
     @Test func chromiumsEmptyBoundsFallBackToTheField() {

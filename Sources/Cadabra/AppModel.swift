@@ -357,10 +357,12 @@ final class AppModel: ObservableObject {
     /// looked for. The bar moves to what's found if the same recording is still on.
     private func placeBar() {
         hud.anchor = nil
+        barFollow?.cancel()
         guard prefs.barNearText else { return }
         let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
         let found = TextInjector.barAnchor()
         hud.anchor = found.rect
+        if let anchor = found.anchor, let pid = TextInjector.frontmostPID() { followBar(from: anchor, pid: pid) }
         guard found.rect == nil, let pid = TextInjector.frontmostPID() else {
             return log.notice("bar \(found.note, privacy: .public) in \(app, privacy: .public)")
         }
@@ -376,9 +378,10 @@ final class AppModel: ObservableObject {
                 note += woke < 0 ? "; still none after waking the app for \(Self.wakeWait) s" : "; woke the app in \(Int(woke * 1000)) ms"
                 if woke >= 0 {
                     let again = TextInjector.barAnchor()
-                    if let rect = again.rect {
+                    if let rect = again.rect, let anchor = again.anchor {
                         log.notice("bar \(again.note, privacy: .public) in \(app, privacy: .public) (\(note, privacy: .public))")
-                        return self.hud.move(to: rect)
+                        self.hud.move(to: rect)
+                        return self.followBar(from: anchor, pid: pid)
                     }
                     note += "; then \(again.note)"
                 }
@@ -388,11 +391,39 @@ final class AppModel: ObservableObject {
             if let input, let rect = TextInjector.appKitRect(input) {
                 log.notice("bar above the window's only input box at \(TextInjector.describe(input), privacy: .public) in \(app, privacy: .public) (\(note, privacy: .public))")
                 self.hud.move(to: rect)
+                self.followBar(from: BarAnchor(rect: input, source: .onlyInput), pid: pid)
             } else {
                 log.notice("bar at the bottom of the screen: \(note, privacy: .public), and no single input box in \(app, privacy: .public)'s window")
             }
         }
     }
+
+    /// Keeps the bar next to `anchor` while it moves, for this recording and its result: a chat box grows (upwards)
+    /// with what's typed into it, and a bar left above where its top was would cover the text.
+    private func followBar(from anchor: BarAnchor, pid: pid_t) {
+        barFollow?.cancel()
+        let started = recordingStart
+        barFollow = Task { [weak self] in
+            var last = anchor
+            let began = Date()
+            while !Task.isCancelled, Date().timeIntervalSince(began) < Self.followFor {
+                try? await Task.sleep(nanoseconds: UInt64(Self.followEvery * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.recordingStart == started,
+                      self.isRecording || self.hud.state.kind != .hidden, TextInjector.frontmostPID() == pid else { return }
+                let previous = last
+                let now = await Task.detached(priority: .utility) { TextInjector.followAnchor(pid: pid, previous: previous) }.value
+                guard !Task.isCancelled, self.recordingStart == started, let now, now != last,
+                      let rect = TextInjector.appKitRect(now.rect) else { continue }
+                last = now
+                self.hud.follow(to: rect)
+            }
+        }
+    }
+
+    private var barFollow: Task<Void, Never>?
+    /// How often the bar looks where its input box is now, and for how long after a recording starts.
+    nonisolated static let followEvery: TimeInterval = 0.3
+    nonisolated static let followFor: TimeInterval = 600
 
     /// How long an app woken by `TextInjector.wakeAccessibility` is waited for.
     nonisolated static let wakeWait: TimeInterval = 1.5

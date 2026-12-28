@@ -14,20 +14,39 @@ struct BarAnchor: Equatable {
     var source: Source
 
     /// A field taller than this is a document or a whole page, not an input box: the bar doesn't go above all of it.
-    static let tallestField: CGFloat = 240
+    static let tallestField: CGFloat = 400
+    /// An input box the bar is already above stays its anchor while it grows up to this: chat boxes grow with
+    /// what's typed (upwards, from the bottom of the window), and the bar keeps moving up with their top.
+    static let tallestGrownField: CGFloat = 900
     /// Text taller than this isn't a line at the caret.
     static let tallestLine: CGFloat = 80
     /// Text this far outside its field is somewhere else: Chromium apps answer (0, bottom of the screen) for some.
     static let nearField: CGFloat = 40
 
-    /// The text at the caret when it's a line in (or by) the field, else the field when it's input-box sized.
+    /// The field when it's input-box sized: the bar goes above all of it, so it doesn't cover lines already typed
+    /// in it. Else the line at the caret, in a field too big to be an input box (a document) or with no frame.
     static func pick(text: CGRect?, field: CGRect?) -> BarAnchor? {
-        let box = field.flatMap { isBox($0) ? $0 : nil }
+        if let field, isBox(field) { return BarAnchor(rect: field, source: .field) }
         if let text, text.width >= 0, text.height > 0, text.height <= tallestLine,
-           box.map({ $0.insetBy(dx: -nearField, dy: -nearField).contains(CGPoint(x: text.midX, y: text.midY)) }) ?? true {
+           field.map({ $0.insetBy(dx: -nearField, dy: -nearField).contains(CGPoint(x: text.midX, y: text.midY)) }) ?? true {
             return BarAnchor(rect: text, source: .text)
         }
-        return box.map { BarAnchor(rect: $0, source: .field) }
+        return nil
+    }
+
+    /// Where the bar goes now, during a recording that put it next to `previous`: an input box it was above stays
+    /// its anchor while it grows (up to `tallestGrownField`), so the bar doesn't drop onto the caret line in it.
+    static func follow(_ previous: BarAnchor, text: CGRect?, field: CGRect?) -> BarAnchor? {
+        if previous.source != .text, let field, field.width > 0, field.height > 0, field.height <= tallestGrownField {
+            return BarAnchor(rect: field, source: previous.source)
+        }
+        return pick(text: text, field: field)
+    }
+
+    /// Whether the bar, at `current`, should go to `wanted` (panel origins): any move up or down (the box grew, or
+    /// the caret went to another line), but along the line only a big one, so it doesn't slide along with each word.
+    static func shouldMove(from current: CGPoint, to wanted: CGPoint) -> Bool {
+        abs(wanted.y - current.y) >= 1 || abs(wanted.x - current.x) > 80
     }
 
     /// The input box, when a window has just one: where an app that keeps no element focused while you read
