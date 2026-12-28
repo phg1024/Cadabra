@@ -47,11 +47,16 @@ final class HUDController {
         let wanted = Self.origin(near: anchor, in: frame)
         guard BarAnchor.shouldMove(from: panel.frame.origin, to: wanted) else { return false }
         self.anchor = anchor
+        Self.slide(panel, to: wanted)
+        return true
+    }
+
+    /// Moves `panel` to `origin` in a short animation. Through `setFrame`: a window's animator ignores `setFrameOrigin`.
+    static func slide(_ panel: NSWindow, to origin: NSPoint) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
-            panel.animator().setFrameOrigin(wanted)
+            panel.animator().setFrame(NSRect(origin: origin, size: panel.frame.size), display: true)
         }
-        return true
     }
 
     func show(_ kind: HUDState.Kind) {
