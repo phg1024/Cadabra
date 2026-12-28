@@ -204,6 +204,40 @@ enum TextInjector {
         return BarAnchor.onlyInput(inputs)?.rect
     }
 
+    /// Some Chromium apps (the Codex app since its 12-23 update) build their accessibility tree only once a
+    /// screen reader seems to be asking, and drop it again after a while of typing without one: until then they
+    /// answer no focused element, and their window holds a few empty groups. Asking the innermost of those what it
+    /// can tell (as VoiceOver does) makes them build it.
+    nonisolated static func wakeAccessibility(pid: pid_t) {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        var names: CFArray?
+        AXUIElementCopyAttributeNames(app, &names)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return }
+        var element = window as! AXUIElement
+        for _ in 0..<32 {
+            var children: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+                  let first = (children as? [AXUIElement])?.first else { break }
+            element = first
+        }
+        AXUIElementCopyAttributeNames(element, &names)
+        for attribute in [kAXRoleAttribute, kAXValueAttribute, kAXFocusedAttribute] {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        }
+    }
+
+    /// Whether the app answers which element has focus (any element).
+    nonisolated static func answersFocus(pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        var focused: CFTypeRef?
+        return AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success
+    }
+
     nonisolated static func frame(of element: AXUIElement) -> CGRect? {
         var position: CFTypeRef?, size: CFTypeRef?
         var p = CGPoint.zero, s = CGSize.zero

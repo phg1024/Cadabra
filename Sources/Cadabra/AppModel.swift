@@ -346,9 +346,10 @@ final class AppModel: ObservableObject {
             && target?.terminal != true && trusted
     }
 
-    /// The bar goes just above the text being written into, found once as the recording starts. Where the focused
-    /// element isn't an input box (or there is none), the window's only input box is looked for in the background,
-    /// and the bar moves there if the same recording is still on.
+    /// The bar goes just above the text being written into, found once as the recording starts. Where that
+    /// isn't found, in the background: an app that answers no focused element is woken and waited for (up to
+    /// `wakeWait`); then, if the focused element still isn't an input box, the window's only input box is
+    /// looked for. The bar moves to what's found if the same recording is still on.
     private func placeBar() {
         hud.anchor = nil
         guard prefs.barNearText else { return }
@@ -360,16 +361,36 @@ final class AppModel: ObservableObject {
         }
         let started = recordingStart
         Task { [weak self] in
-            let input = await Task.detached(priority: .userInitiated) { TextInjector.onlyInput(pid: pid) }.value
+            let woke = await Task.detached(priority: .userInitiated) {
+                BarAnchor.wake(within: Self.wakeWait, answers: { TextInjector.answersFocus(pid: pid) },
+                               wake: { TextInjector.wakeAccessibility(pid: pid) })
+            }.value
             guard let self, self.recordingStart == started, self.hud.anchor == nil else { return }
+            var note = found.note
+            if let woke {
+                note += woke < 0 ? "; still none after waking the app for \(Self.wakeWait) s" : "; woke the app in \(Int(woke * 1000)) ms"
+                if woke >= 0 {
+                    let again = TextInjector.barAnchor()
+                    if let rect = again.rect {
+                        log.notice("bar \(again.note, privacy: .public) in \(app, privacy: .public) (\(note, privacy: .public))")
+                        return self.hud.move(to: rect)
+                    }
+                    note += "; then \(again.note)"
+                }
+            }
+            let input = await Task.detached(priority: .userInitiated) { TextInjector.onlyInput(pid: pid) }.value
+            guard self.recordingStart == started, self.hud.anchor == nil else { return }
             if let input, let rect = TextInjector.appKitRect(input) {
-                log.notice("bar above the window's only input box at \(TextInjector.describe(input), privacy: .public) in \(app, privacy: .public) (\(found.note, privacy: .public))")
+                log.notice("bar above the window's only input box at \(TextInjector.describe(input), privacy: .public) in \(app, privacy: .public) (\(note, privacy: .public))")
                 self.hud.move(to: rect)
             } else {
-                log.notice("bar at the bottom of the screen: \(found.note, privacy: .public), and no single input box in \(app, privacy: .public)'s window")
+                log.notice("bar at the bottom of the screen: \(note, privacy: .public), and no single input box in \(app, privacy: .public)'s window")
             }
         }
     }
+
+    /// How long an app woken by `TextInjector.wakeAccessibility` is waited for.
+    nonisolated static let wakeWait: TimeInterval = 1.5
 
     private func start(mode: Mode) -> Bool {
         guard micStatus == .authorized else {

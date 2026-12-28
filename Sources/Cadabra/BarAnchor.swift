@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// What the recording bar is put next to (in accessibility coordinates, from the top of the main screen), and
 /// where that came from, for the log. Found by `TextInjector.barAnchor()` when a recording starts.
@@ -38,5 +39,19 @@ struct BarAnchor: Equatable {
 
     static func isBox(_ rect: CGRect) -> Bool {
         rect.width > 0 && rect.height > 0 && rect.height <= tallestField
+    }
+
+    /// For an app that answers no focused element: wakes it, then asks every `every` seconds until it answers or
+    /// `within` seconds have gone. Nil when it answered from the start, the time it took, or -1 when it didn't.
+    static func wake(within: TimeInterval, every: TimeInterval = 0.05, answers: () -> Bool, wake: () -> Void,
+                     now: () -> Date = Date.init, pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) -> TimeInterval? {
+        if answers() { return nil }
+        let began = now()
+        wake()
+        while now().timeIntervalSince(began) < within {
+            if answers() { return now().timeIntervalSince(began) }
+            pause(every)
+        }
+        return -1
     }
 }

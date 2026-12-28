@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import Cadabra
 
@@ -50,5 +51,37 @@ import Testing
         let search = CGRect(x: 100, y: 60, width: 300, height: 24)
         #expect(BarAnchor.onlyInput([search, composer]) == nil)
         #expect(BarAnchor.onlyInput([]) == nil)
+    }
+
+    /// A clock that moves only when paused.
+    final class Clock {
+        var time = Date(timeIntervalSince1970: 0)
+        func pause(_ seconds: TimeInterval) { time += seconds }
+    }
+
+    @Test func anAppThatAnswersIsNotWoken() {
+        var woken = false
+        #expect(BarAnchor.wake(within: 1.5, answers: { true }, wake: { woken = true }) == nil)
+        #expect(!woken)
+    }
+
+    @Test func aSleepingAppIsWokenAndWaitedFor() {
+        // The Codex app builds its accessibility tree a while after it's asked.
+        let clock = Clock()
+        var wokenAt: Date?
+        let took = BarAnchor.wake(within: 1.5, answers: { wokenAt.map { clock.time.timeIntervalSince($0) >= 0.3 } ?? false },
+                                  wake: { wokenAt = clock.time }, now: { clock.time }, pause: clock.pause)
+        #expect(wokenAt != nil)
+        #expect(took.map { $0 >= 0.3 && $0 < 0.36 } == true)   // found on the next look
+    }
+
+    @Test func anAppThatNeverWakesIsGivenUpOn() {
+        let clock = Clock()
+        var asked = 0
+        let took = BarAnchor.wake(within: 1.5, answers: { asked += 1; return false }, wake: {},
+                                  now: { clock.time }, pause: clock.pause)
+        #expect(took == -1)
+        #expect(clock.time.timeIntervalSince1970 >= 1.5 && clock.time.timeIntervalSince1970 < 1.6)
+        #expect(asked > 20)
     }
 }
