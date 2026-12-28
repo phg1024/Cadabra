@@ -37,6 +37,8 @@ public sealed class Dictations : IDisposable
         Wait,
         /// <summary>Show the words in the bar: live typing stopped for this dictation.</summary>
         Bar,
+        /// <summary>Show the words in the bar for now: an earlier dictation isn't in the field yet; they go in once it is.</summary>
+        Queued,
         /// <summary>Ask again after <see cref="Action.After"/> seconds.</summary>
         Retry,
         /// <summary>Leave the field alone and copy the text.</summary>
@@ -101,6 +103,7 @@ public sealed class Dictations : IDisposable
         "edit" => new(ActionKind.Edit, a["backspaces"]!.GetValue<int>(), a["insert"]!.GetValue<string>(), a["last"]?.GetValue<bool>() ?? false),
         "wait" => new(ActionKind.Wait),
         "bar" => new(ActionKind.Bar),
+        "queued" => new(ActionKind.Queued),
         "retry" => new(ActionKind.Retry, After: a["after"]!.GetValue<double>()),
         "copy" => new(ActionKind.Copy),
         "paste" => new(ActionKind.Paste),

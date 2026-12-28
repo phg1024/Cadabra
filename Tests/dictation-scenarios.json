@@ -17,21 +17,56 @@
       ]
     },
     {
-      "name": "A new recording while the last one is still being corrected: the last one's draft is turned into its text, not pasted again",
+      "name": "A new recording while the last one is still being corrected: it waits (its words in the bar), and once the last one's draft has turned into its text, types all it has and goes on live",
       "steps": [
         { "t": 0, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 1, "live": true } },
         { "t": 1, "event": { "type": "preview", "id": 1, "text": "2号机在厨房", "field": { "focus": "same", "before": "" } },
           "expect": { "type": "edit", "backspaces": 0, "insert": "2号机在厨房", "last": false } },
         { "t": 2, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "2号机在厨房" } },
-        { "t": 3, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": false } },
+        { "t": 3, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } },
+        { "t": 3.5, "event": { "type": "preview", "id": 2, "text": "然", "field": { "focus": "same", "before": "2号机在厨房" } },
+          "expect": { "type": "queued" } },
         { "t": 4, "event": { "type": "deliver", "id": 1, "text": "2号机在厨房旁边。", "field": { "focus": "same", "before": "2号机在厨房" } },
           "expect": { "type": "edit", "backspaces": 0, "insert": "旁边。", "last": true } },
-        { "t": 5, "event": { "type": "preview", "id": 2, "text": "然后", "field": { "focus": "same", "before": "2号机在厨房旁边。" } },
-          "expect": { "type": "bar" } },
-        { "t": 6, "event": { "type": "stop", "id": 2 }, "expect": { "type": "stopped", "typed": "" } },
-        { "t": 7, "event": { "type": "deliver", "id": 2, "text": "然后1号机在楼上。", "field": { "focus": "same", "before": "2号机在厨房旁边。" } },
-          "expect": { "type": "paste" } },
+        { "t": 5, "event": { "type": "preview", "id": 2, "text": "然后1号机", "field": { "focus": "same", "before": "2号机在厨房旁边。" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "然后1号机", "last": false } },
+        { "t": 5.5, "event": { "type": "preview", "id": 2, "text": "然后1号机在楼上", "field": { "focus": "same", "before": "2号机在厨房旁边。然后1号机" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "在楼上", "last": false } },
+        { "t": 6, "event": { "type": "stop", "id": 2 }, "expect": { "type": "stopped", "typed": "然后1号机在楼上" } },
+        { "t": 7, "event": { "type": "deliver", "id": 2, "text": "然后1号机在楼上。", "field": { "focus": "same", "before": "2号机在厨房旁边。然后1号机在楼上" } },
+          "expect": { "type": "edit", "backspaces": 0, "insert": "。", "last": true } },
         { "t": 8, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 3, "live": true } }
+      ]
+    },
+    {
+      "name": "A recording that waited the whole time for the last one: nothing of it is in the field, so it's pasted",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": false }, "expect": { "type": "started", "id": 1, "live": false } },
+        { "t": 1, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 2, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } },
+        { "t": 3, "event": { "type": "preview", "id": 2, "text": "然后", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "queued" } },
+        { "t": 4, "event": { "type": "stop", "id": 2 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 5, "event": { "type": "deliver", "id": 1, "text": "先说这个。", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "paste" } },
+        { "t": 6, "event": { "type": "deliver", "id": 2, "text": "然后那个。", "field": { "focus": "same", "before": "先说这个。" } },
+          "expect": { "type": "paste" } }
+      ]
+    },
+    {
+      "name": "Waiting for the last one while the focus moves to another app: live typing stops for good, even once the last one is in",
+      "steps": [
+        { "t": 0, "event": { "type": "start", "liveWanted": false }, "expect": { "type": "started", "id": 1, "live": false } },
+        { "t": 1, "event": { "type": "stop", "id": 1 }, "expect": { "type": "stopped", "typed": "" } },
+        { "t": 2, "event": { "type": "start", "liveWanted": true }, "expect": { "type": "started", "id": 2, "live": true } },
+        { "t": 3, "event": { "type": "preview", "id": 2, "text": "然后", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "queued" } },
+        { "t": 4, "event": { "type": "preview", "id": 2, "text": "然后那个", "field": { "focus": "moved", "before": null } },
+          "expect": { "type": "bar" } },
+        { "t": 5, "event": { "type": "deliver", "id": 1, "text": "先说这个。", "field": { "focus": "same", "before": "" } },
+          "expect": { "type": "paste" } },
+        { "t": 6, "event": { "type": "preview", "id": 2, "text": "然后那个东西", "field": { "focus": "same", "before": "先说这个。" } },
+          "expect": { "type": "bar" } }
       ]
     },
     {

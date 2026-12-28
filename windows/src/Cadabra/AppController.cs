@@ -229,7 +229,7 @@ internal sealed class AppController : IDisposable
         selection = mode == Mode.Rewrite ? TextInjector.Selection() : null;
         recordingStart = DateTime.UtcNow;
         previewStarted = false;
-        // Into the field only when nothing earlier is still on its way there (the core checks that), and not into a
+        // Into the field once nothing earlier is still on its way there (the core waits for that), and not into a
         // terminal: the shell or tmux redraws it, wrapping lines and drawing borders, so the draft can't be found again.
         var target = TextInjector.Target.Current();
         var (id, live) = dictations.Start(Prefs.LivePreview == LivePreview.Field && Prefs.AutoPaste && mode == Mode.Dictate
@@ -451,6 +451,9 @@ internal sealed class AppController : IDisposable
                 case Dictations.ActionKind.Bar:
                     Cadabra.Log.Write($"live typing stopped ({field.WhyLiveStops}); the bar shows the words");
                     session.Live = false;
+                    hud.LiveText = text;
+                    break;
+                case Dictations.ActionKind.Queued:
                     hud.LiveText = text;
                     break;
                 default:

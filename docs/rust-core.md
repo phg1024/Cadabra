@@ -57,9 +57,10 @@ second at most.
    can't touch an earlier one. The core decides, the app reads the field and does what it says:
    - The app reports the field as `{focus: same|moved|secure, before, selected}`: `before` is the text right
      before the caret (null when the app doesn't say).
-   - Answers: `edit {backspaces, insert}` (backspaces count whole characters), `wait`, `bar` (live typing over for
+   - Answers: `edit {backspaces, insert}` (backspaces count whole characters), `wait`, `queued` (an earlier one isn't in yet), `bar` (live typing over for
      this dictation), `retry {after}`, `copy` (leave the field alone), `paste`.
-   - Rules: live only when nothing earlier is still on its way; nothing is deleted unless the field shows exactly
+   - Rules: while something earlier is still on its way, a live one waits (`queued`, its words in the bar), then
+     types all it has once that one is in; nothing is deleted unless the field shows exactly
      what was typed right before the caret; give up after 2 s without seeing it (plus 0.03 s for each key of the
      last edit, for apps slow with a long one); at the end wait up to 0.6 s (plus the same) for the last edit,
      then copy instead; a cancelled draft comes out only once the field shows it. Live typing that gave up only

@@ -408,14 +408,16 @@ final class AppModel: ObservableObject {
             let began = Date()
             while !Task.isCancelled, Date().timeIntervalSince(began) < Self.followFor {
                 try? await Task.sleep(nanoseconds: UInt64(Self.followEvery * 1_000_000_000))
-                guard let self, !Task.isCancelled, self.recordingStart == started,
-                      self.isRecording || self.hud.state.kind != .hidden, TextInjector.frontmostPID() == pid else { return }
+                guard let self, !Task.isCancelled, self.recordingStart == started else { return }
+                guard self.isRecording || self.hud.state.kind != .hidden else { return log.info("bar follow: stopped, the bar is gone") }
+                guard TextInjector.frontmostPID() == pid else { return log.info("bar follow: stopped, another app is in front") }
                 let previous = last
                 let now = await Task.detached(priority: .utility) { TextInjector.followAnchor(pid: pid, previous: previous) }.value
                 guard !Task.isCancelled, self.recordingStart == started, let now, now != last,
                       let rect = TextInjector.appKitRect(now.rect) else { continue }
                 last = now
-                self.hud.follow(to: rect)
+                let moved = self.hud.follow(to: rect)
+                log.info("bar follow: \(now.source.rawValue, privacy: .public) now at \(TextInjector.describe(now.rect), privacy: .public)\(moved ? ", moved" : "", privacy: .public)")
             }
         }
     }
@@ -441,7 +443,7 @@ final class AppModel: ObservableObject {
         recordingStart = Date()
         placeBar()
         previewStarted = false
-        // Into the field only when nothing earlier is still on its way there (the core checks that), and not on
+        // Into the field once nothing earlier is still on its way there (the core waits for that), and not on
         // another computer's screen, where typed keys may not arrive as typed and the field can't be read.
         let target = TextInjector.Target.current()
         let liveWanted = Self.wantsLiveTyping(livePreview: prefs.livePreview, autoPaste: prefs.autoPaste, mode: mode,
@@ -657,6 +659,8 @@ final class AppModel: ObservableObject {
                 log.notice("live typing stopped (\(field.whyLiveStops, privacy: .public)); the bar shows the words")
                 current?.live = false
                 open[dictation.id]?.live = false
+                liveText = text
+            case .queued:
                 liveText = text
             default:
                 liveText = ""

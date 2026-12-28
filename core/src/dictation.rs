@@ -8,8 +8,9 @@
 //! app reads the field and reports it (`Field`); this decides; the app does what comes back (`Action`).
 //!
 //! ```text
-//! start ──▶ live (nothing else pending, the app wants it) or not (the bar shows the words)
-//! preview ──▶ edit │ wait (the last edit hasn't shown up yet) │ bar (live typing stops for the rest of the recording)
+//! start ──▶ live (the app wants it) or not (the bar shows the words)
+//! preview ──▶ edit │ wait (the last edit hasn't shown up yet) │ queued (an earlier dictation isn't in the field yet)
+//!             │ bar (live typing stops for the rest of the recording)
 //! stop (the key was released) ──▶ recognizing; answers what of it is in the field
 //! deliver ──▶ edit (draft → final text) │ retry (the last edit is on its way) │ copy (draft left alone) │ paste (no draft)
 //!
@@ -17,6 +18,11 @@
 //! shows the draft by then, the draft still becomes the final text (and a cancelled one still comes out).
 //! Live typing that stopped because the focus left, or for a field that can't be read, never touches the
 //! field again.
+//!
+//! One draft at a time: a recording started while an earlier dictation is still on its way to the field (being
+//! recognized or corrected) waits, its words in the bar, and once that one is in, types all it has so far and
+//! goes on live from there. The earlier one turns its draft into its final text right before the caret, so
+//! nothing may be typed after that draft until then.
 //! cancel ──▶ edit (the draft comes out) │ retry (once) │ none
 //! ```
 
@@ -97,6 +103,9 @@ pub enum Action {
     Wait,
     /// Show the words in the recording bar instead; live typing has stopped for this dictation.
     Bar,
+    /// Show the words in the recording bar for now: an earlier dictation isn't in the field yet. Ask again with
+    /// the next words; they go into the field once it is.
+    Queued,
     /// Ask again (the same event, with the field as it is then) after this many seconds.
     Retry { after: f64 },
     /// The draft is in a field that can't be reached or doesn't show it before the caret: leave the field as it
@@ -159,8 +168,8 @@ impl Dictations {
                     Stage::Recording => false,
                     Stage::Recognizing => now - d.stopped_at < ABANDONED_AFTER,
                 });
-                // Into the field only when nothing earlier is still on its way there: one draft at a time.
-                let live = live_wanted && self.records.is_empty();
+                // While something earlier is still on its way to the field, this one waits to type (see preview).
+                let live = live_wanted;
                 self.next += 1;
                 let id = self.next;
                 self.records.insert(
@@ -179,10 +188,13 @@ impl Dictations {
                 );
                 Action::Started { id, live }
             }
-            Event::Preview { id, text, field } => match self.records.get_mut(&id) {
-                Some(d) if d.stage == Stage::Recording => d.preview(text, &field, now),
-                _ => Action::Bar,
-            },
+            Event::Preview { id, text, field } => {
+                let earlier = self.records.range(..id).next().is_some();
+                match self.records.get_mut(&id) {
+                    Some(d) if d.stage == Stage::Recording => d.preview(text, &field, now, earlier),
+                    _ => Action::Bar,
+                }
+            }
             Event::Stop { id } => match self.records.get_mut(&id) {
                 Some(d) => {
                     d.stage = Stage::Recognizing;
@@ -212,12 +224,16 @@ impl Dictations {
 }
 
 impl Dictation {
-    fn preview(&mut self, text: String, field: &Field, now: f64) -> Action {
+    /// `earlier`: a dictation that started before this one is still on its way to the field.
+    fn preview(&mut self, text: String, field: &Field, now: f64, earlier: bool) -> Action {
         if self.stopped {
             return Action::Bar;
         }
         if field.focus != Focus::Same {
             return self.stop();
+        }
+        if self.typed.is_empty() && earlier {
+            return Action::Queued;
         }
         if self.typed.is_empty() {
             // Only into a field that says where its caret is: elsewhere (remote desktops, terminals) a mistake

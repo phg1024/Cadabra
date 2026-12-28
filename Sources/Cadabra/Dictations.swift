@@ -40,6 +40,8 @@ final class Dictations {
         case wait
         /// Show the words in the bar; live typing stopped for this dictation.
         case bar
+        /// Show the words in the bar for now: an earlier dictation isn't in the field yet; they go in once it is.
+        case queued
         case retry(after: TimeInterval)
         /// Leave the field alone and copy the text.
         case copy
@@ -98,6 +100,7 @@ extension Dictations.Action {
             self = .edit(backspaces: backspaces, insert: insert, last: json["last"] as? Bool ?? false)
         case "wait": self = .wait
         case "bar": self = .bar
+        case "queued": self = .queued
         case "retry": self = .retry(after: json["after"] as? Double ?? 0.1)
         case "copy": self = .copy
         case "paste": self = .paste
