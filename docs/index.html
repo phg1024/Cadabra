@@ -163,6 +163,13 @@ details p { margin: 10px 0 0; color: var(--muted); }
 
 .final { text-align: center; }
 .final .btn { margin-top: 8px; }
+.sibling { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 28px; }
+.sibling img { width: 100%; height: auto; border-radius: 12px; display: block; background: var(--stage); }
+.sibling h2 { margin-bottom: 14px; }
+.sibling p { color: var(--muted); margin: 0 0 24px; }
+.sibling .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 860px) { .sibling { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px; } }
 footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--faint); font-size: 13.5px; }
 footer .row { display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; align-items: center; }
 footer .links { display: flex; gap: 18px; }
@@ -427,6 +434,23 @@ Get-NetTCPConnection -OwningProcess $id
         <summary><span lang="zh">以前叫 MyWisper？</span><span lang="en">Wasn't this called MyWisper?</span></summary>
         <p><span lang="zh">对，1.2 起改名叫 Cadabra。装上新版后，设置、历史记录、学到的词和模型都会自动搬过来。</span><span lang="en">Yes, until 1.2. Install Cadabra and your settings, history, learned words and models move over by themselves.</span></p>
       </details>
+    </div>
+  </div>
+</section>
+
+<section id="abra">
+  <div class="wrap">
+    <div class="sibling">
+      <img src="https://phg1024.github.io/images/blog/agent-keypad/v2-sky-web.jpg" width="1600" height="815" loading="lazy"
+           alt="Abra v2, the desk keypad, rendered from above and at an angle">
+      <div>
+        <h2><span lang="zh">Cadabra 加 Abra，正好一句咒语</span><span lang="en">Cadabra, meet Abra</span></h2>
+        <p><span lang="zh">Abra 是我给 Claude Code 和 Codex 做的桌面小键盘：一个会话一盏灯，八个会话一屏看完，按真键回答。它双倍宽的说话键按住的就是 Cadabra 的听写键，所以给会话回话不用打字：按住说话键说完，再按回车。两个项目是一起长大的，一个负责看，一个负责说。</span><span lang="en">Abra is my desk keypad for Claude Code and Codex: a light for every session, eight sessions on one screen, a real key to answer. Its double-width Talk key holds Cadabra's dictation key, so answering a session takes no typing: hold Talk, say it, press Return. The two grew up together: one for watching, one for talking.</span></p>
+        <div class="cta">
+          <a class="btn primary" href="https://phg1024.github.io/abra/"><span lang="zh">去看看 Abra</span><span lang="en">Visit Abra</span></a>
+          <a class="btn ghost" href="https://phg1024.github.io/blog/ai/agent-keypad-assembled/"><span lang="zh">认识 Abra v2</span><span lang="en">Meet Abra v2</span></a>
+        </div>
+      </div>
     </div>
   </div>
 </section>
