@@ -154,6 +154,17 @@ private struct GeneralSettings: View {
                         ForEach(CorrectionModel.allCases) { Text($0.title).tag($0) }
                     }
                     CorrectionStatus(choice: prefs.correctionModel)
+                    Toggle(isOn: $prefs.correctionServer) {
+                        Text(t("本机在跑模型服务时，改用它", "Use a model server running on this Mac"))
+                        Text(t("填一个 OpenAI 兼容接口的地址，比如 llama.cpp 的 llama-server（127.0.0.1:8080）或 Ollama（127.0.0.1:11434）。它在跑，纠错、翻译和改写就交给它，内置模型不加载，省下内存；它没在跑或者出了错，就用内置模型。",
+                               "An OpenAI-compatible address, such as llama.cpp's llama-server (127.0.0.1:8080) or Ollama (127.0.0.1:11434). While it runs, correction, translation and rewriting go to it and the built-in model stays unloaded, saving memory; when it isn't running or fails, the built-in model is used."))
+                    }
+                    if prefs.correctionServer {
+                        TextField(t("地址", "Address"), text: $prefs.correctionServerAddress, prompt: Text(LocalModelServer.defaultAddress))
+                        TextField(t("模型", "Model"), text: $prefs.correctionServerModel,
+                                  prompt: Text(t("留空：用服务器列出的第一个", "Empty: the first one the server lists")))
+                        ServerStatus(valid: prefs.localModelServer != nil)
+                    }
                     Toggle(isOn: $prefs.translateToEnglish) {
                         Text(t("把说的话翻译成英文再输入", "Translate what I say into English"))
                         Text(t("每句识别完都用这个模型完整翻译成英文，再粘贴；本来就是英文的照原样。每句多花大约半秒。", "Each dictation is translated into English by this model before it is pasted; English stays as it is. Adds about half a second."))
@@ -254,6 +265,31 @@ private struct GeneralSettings: View {
             Text(t("这一步不能撤销。", "This can’t be undone."))
         }
         .onAppear { model.refreshLoginItem() }   // it may have been changed in System Settings
+    }
+}
+
+/// Whether the local model server answers, and with which model.
+private struct ServerStatus: View {
+    let valid: Bool
+    @ObservedObject private var corrector = Corrector.shared
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            switch corrector.serverState {
+            case _ where !valid:
+                Text(t("地址不对，要像 127.0.0.1:8080 这样", "That address doesn't look right: it should be like 127.0.0.1:8080")).foregroundStyle(.orange)
+            case .off, .checking:
+                Text(t("正在连接…", "Connecting…")).foregroundStyle(.secondary)
+            case .up(let status):
+                Label(status.loaded ? t("正在用 \(status.model)", "Using \(status.model)")
+                                    : t("正在用 \(status.model)（它的模型还没加载，开始录音时会让它加载）", "Using \(status.model) (its model isn't loaded yet; a recording has it load)"),
+                      systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .down:
+                Text(t("没有连上，现在用内置模型", "Not answering: the built-in model is used")).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(t("重新检查", "Check again")) { corrector.checkServer() }.disabled(!valid)
+        }
     }
 }
 

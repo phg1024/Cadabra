@@ -134,19 +134,60 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     private var loaded: CorrectionModel?
     private var wanted: CorrectionModel?
     private var download: URLSessionDownloadTask?
+
+    // MARK: A local model server
+
+    /// What the local model server is doing, for Settings. Main thread.
+    enum ServerState: Equatable { case off, checking, up(LocalModelServer.Status), down }
+    @Published private(set) var serverState = ServerState.off
+    /// The server to use when it answers, and what it last said (nil: not answering). Read on the queue too.
+    private let serverLock = NSLock()
+    private var server: LocalModelServer?
+    private var serverStatus: LocalModelServer.Status?
+    /// A correction waits this long for the server (it's done in about 0.3 s), then goes without.
+    static let serverTimeout: TimeInterval = 3
+    /// The server answers, with its model in memory: work goes there and nothing waits for the built-in model.
+    var serverReady: Bool { serverLock.withLock { serverStatus?.loaded == true } }
     private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: .main)
 
     // MARK: Lifecycle (main thread)
 
     /// Loads the model when correction is on and the file is here; frees it when off.
-    func configure(enabled: Bool, model choice: CorrectionModel) {
+    /// With `server`, the built-in model is loaded only while that server isn't answering.
+    func configure(enabled: Bool, model choice: CorrectionModel, server: LocalModelServer? = nil) {
         wanted = enabled ? choice : nil
+        let newServer = serverLock.withLock { () -> Bool in
+            defer { self.server = enabled ? server : nil }
+            return self.server != (enabled ? server : nil)
+        }
+        if !enabled || server == nil { setServerStatus(nil, checked: false) }
         guard enabled else {
             cancelDownload()
             state = .off
             queue.async { self.unload() }
             return
         }
+        if server != nil, newServer || serverState == .off {
+            // The built-in model waits for the answer: it isn't loaded if the server is there.
+            serverState = .checking
+            return checkServer { [weak self] up in
+                guard let self, self.wanted == choice else { return }
+                up ? self.standBy(choice) : self.load(choice)
+            }
+        }
+        if serverLock.withLock({ serverStatus }) != nil { return standBy(choice) }
+        load(choice)
+    }
+
+    /// The server is answering: the built-in model stays unloaded (`resting`, so a recording loads it if the
+    /// server goes away), unless it's already loaded.
+    private func standBy(_ choice: CorrectionModel) {
+        if loaded == choice, state == .ready { return }
+        if choice.isDownloaded { state = .resting } else { load(choice) }   // shows the download prompt
+    }
+
+    /// The built-in model, from its file (or a prompt to download it). Main thread.
+    private func load(_ choice: CorrectionModel) {
         if case .downloading = state {
             if Self.part(of: download?.taskDescription)?.model == choice { return }
             cancelDownload()   // the user picked another model meanwhile
@@ -174,13 +215,53 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
 
     /// A recording started: load the model again if it was put to rest, so it is likely ready when the
     /// text is. A dictation never waits for it (see `isReady`).
+    /// With a local server: asks it again, has it load its model if it isn't in memory, and loads the built-in
+    /// model only if it isn't answering.
     func wake() {
-        guard state == .resting, let wanted else { return }
-        configure(enabled: true, model: wanted)
+        guard let wanted else { return }
+        guard serverLock.withLock({ server }) != nil else {
+            if state == .resting { load(wanted) }
+            return
+        }
+        checkServer(warm: true) { [weak self] up in
+            guard let self, !up, self.state == .resting, self.wanted == wanted else { return }
+            self.load(wanted)
+        }
     }
 
-    /// Loaded and not busy loading: correcting now won't wait behind a multi-GB load.
-    var isReady: Bool { state == .ready }
+    /// Correcting now won't wait behind a multi-GB load: the server has its model in memory, or the built-in
+    /// model is loaded.
+    var isReady: Bool { serverReady || state == .ready }
+
+    /// Asks the server what it has (on the queue's side, without waiting behind a correction), then `done(up)` on
+    /// the main thread. `warm`: a server that unloaded its model is asked for one token, so it loads it now
+    /// rather than when the text is ready.
+    func checkServer(warm: Bool = false, done: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        guard let server = serverLock.withLock({ server }) else { return DispatchQueue.main.async { MainActor.assumeIsolated { done(false) } } }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = server.check()
+            // Every recording asks for one token: a server that loads its model only when asked (or drops it
+            // after a while, as Ollama does) loads it while you talk rather than after.
+            if warm, let status {
+                DispatchQueue.global(qos: .utility).async {
+                    _ = try? server.complete(model: status.model, system: "", user: "OK", maxTokens: 1, timeout: 60)
+                    self.checkServer()
+                }
+            }
+            DispatchQueue.main.async {
+                guard self.serverLock.withLock({ self.server }) == server else { return }
+                self.setServerStatus(status, checked: true)
+                MainActor.assumeIsolated { done(status != nil) }
+            }
+        }
+    }
+
+    /// Main thread for `serverState`; the status itself is read on the queue.
+    private func setServerStatus(_ status: LocalModelServer.Status?, checked: Bool) {
+        serverLock.withLock { serverStatus = status }
+        let next: ServerState = status.map { .up($0) } ?? (checked ? .down : .off)
+        if Thread.isMainThread { serverState = next } else { DispatchQueue.main.async { self.serverState = next } }
+    }
 
     /// Just used (or loaded): unload after `restAfter` more without use, if the model is big for this Mac.
     /// Main thread.
@@ -246,8 +327,16 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// For the command line: loads a model synchronously.
+    /// For the command line: loads a model synchronously; with CADABRA_LLM_SERVER (an address, and
+    /// CADABRA_LLM_SERVER_MODEL for the model) uses that server instead, and fails if it doesn't answer.
     func loadForCommandLine(_ choice: CorrectionModel) throws {
+        let environment = ProcessInfo.processInfo.environment
+        if let address = environment["CADABRA_LLM_SERVER"] {
+            guard let server = LocalModelServer(address: address, model: environment["CADABRA_LLM_SERVER_MODEL"] ?? ""),
+                  let status = server.check(timeout: 2) else { throw Failure.loadFailed }
+            serverLock.withLock { (self.server, self.serverStatus) = (server, LocalModelServer.Status(model: status.model, loaded: true)) }
+            return
+        }
         try queue.sync {
             if let error = load(choice.localURL) { throw error }
             loaded = choice
@@ -255,14 +344,37 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     private func run(_ text: String, vocabulary: String, learned: Hints, keep: [String], context around: FocusContext?) throws -> String {
-        guard let model, let context, let sampler else { throw Failure.notReady }
-        let vocab = llama_model_get_vocab(model)
         let (system, user) = Self.prompt("correctPrompt", ["text": text, "vocabulary": vocabulary, "sure": learned.sure, "once": learned.once], around)
-        let inputTokens = tokenize(text, vocab: vocab).count
-        let output = try generate(system: system, user: user, maxTokens: inputTokens * 2 + 64, timeout: Self.timeout)
+        let output = try complete(system: system, user: user, maxTokens: tokenCount(text) * 2 + 64,
+                                  timeout: Self.timeout, serverTimeout: Self.serverTimeout)
         guard let answer = Self.answer(output, for: text, keep: keep) else { throw Failure.badAnswer }
         return answer
     }
+
+    /// The local server's answer while it has its model in memory; the built-in model's otherwise, and when the
+    /// server fails (it is then taken as gone until asked again, and the built-in model is loaded for next time).
+    /// On the queue.
+    private func complete(system: String, user: String, maxTokens: Int, timeout: TimeInterval, serverTimeout: TimeInterval) throws -> String {
+        let (server, status) = serverLock.withLock { (self.server, self.serverStatus) }
+        if let server, let status, status.loaded {
+            do {
+                return try server.complete(model: status.model, system: system, user: user, maxTokens: maxTokens, timeout: serverTimeout)
+            } catch {
+                setServerStatus(nil, checked: true)
+                DispatchQueue.main.async { if self.state == .resting, let wanted = self.wanted { self.load(wanted) } }
+            }
+        }
+        return try generate(system: system, user: user, maxTokens: maxTokens, timeout: timeout)
+    }
+
+    /// Tokens in `text` by the built-in model's vocabulary, or about that many when it isn't loaded.
+    private func tokenCount(_ text: String) -> Int {
+        if let model { return tokenize(text, vocab: llama_model_get_vocab(model)).count }
+        return Self.estimatedTokens(text)
+    }
+
+    /// Roughly a token per Chinese character and per three or four letters of English, rounded up.
+    static func estimatedTokens(_ text: String) -> Int { text.utf8.count / 3 + 1 }
 
     /// Greedy generation from the model's chat template, up to `maxTokens` or the end of the answer. On the queue.
     private func generate(system: String, user: String, maxTokens: Int, timeout: TimeInterval) throws -> String {
@@ -298,11 +410,10 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Result {
-                    guard let model = self.model else { throw Failure.notReady }
                     let (system, user) = Self.prompt("translatePrompt", ["text": text, "vocabulary": vocabulary, "sure": learned.sure], around)
-                    let tokens = self.tokenize(text, vocab: llama_model_get_vocab(model)).count
-                    let output = try self.generate(system: system, user: user,
-                                                   maxTokens: min(2500, tokens * 4 + 100), timeout: 45)
+                    let tokens = self.tokenCount(text)
+                    let output = try self.complete(system: system, user: user,
+                                                   maxTokens: min(2500, tokens * 4 + 100), timeout: 45, serverTimeout: 45)
                     guard let english = Self.translation(output) else { throw Failure.badAnswer }
                     return english
                 })
@@ -316,7 +427,20 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     /// model isn't downloaded.
     @MainActor
     func ready() async throws {
-        if state == .resting { wake() }
+        if serverReady { return }
+        if serverLock.withLock({ server }) != nil {
+            // It may have unloaded its model, or have stopped: ask, and have it load.
+            let up = await withCheckedContinuation { continuation in checkServer(warm: true) { continuation.resume(returning: $0) } }
+            if up {
+                let deadline = Date().addingTimeInterval(60)
+                while Date() < deadline, !serverReady, serverLock.withLock({ serverStatus }) != nil {
+                    try await Task.sleep(for: .milliseconds(250))
+                    checkServer()
+                }
+                if serverReady { return }
+            }
+        }
+        if state == .resting, let wanted { load(wanted) }
         let deadline = Date().addingTimeInterval(120)
         while Date() < deadline {
             switch state {
@@ -333,11 +457,9 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Result {
-                    guard let model = self.model else { throw Failure.notReady }
-                    let vocab = llama_model_get_vocab(model)
                     let (system, user) = Self.prompt("rewritePrompt", ["selection": selection ?? "", "instruction": instruction], context)
-                    let maxTokens = selection.map { $0.isEmpty ? 800 : min(2500, self.tokenize($0, vocab: vocab).count * 3 + 200) } ?? 800
-                    let output = try self.generate(system: system, user: user, maxTokens: maxTokens, timeout: 90)
+                    let maxTokens = selection.map { $0.isEmpty ? 800 : min(2500, self.tokenCount($0) * 3 + 200) } ?? 800
+                    let output = try self.complete(system: system, user: user, maxTokens: maxTokens, timeout: 90, serverTimeout: 90)
                     let text = Self.cleanRewrite(output)
                     guard !text.isEmpty else { throw Failure.badAnswer }
                     return text

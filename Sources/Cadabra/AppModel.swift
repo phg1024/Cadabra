@@ -136,9 +136,14 @@ final class AppModel: ObservableObject {
         prefs.$language.dropFirst().removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.loadModel() }   // after the new value is stored
         }.store(in: &subscriptions)
-        prefs.$correction.combineLatest(prefs.$correctionModel).sink { on, choice in
-            Corrector.shared.configure(enabled: on, model: choice)
-        }.store(in: &subscriptions)
+        // The address and model name are typed: settled for a moment before they're used.
+        let server = prefs.$correctionServer.combineLatest(prefs.$correctionServerAddress, prefs.$correctionServerModel)
+            .debounce(for: .seconds(0.8), scheduler: RunLoop.main)
+            .map { on, address, model in on ? LocalModelServer(address: address, model: model) : nil }
+            .removeDuplicates()
+        prefs.$correction.combineLatest(prefs.$correctionModel, server)
+            .sink { on, choice, server in Corrector.shared.configure(enabled: on, model: choice, server: server) }
+            .store(in: &subscriptions)
         prefs.$saveHistory.sink { [weak self] on in self?.history.persist = on }.store(in: &subscriptions)
 
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -677,7 +682,8 @@ final class AppModel: ObservableObject {
     private func rewrite(_ samples: [Float], selection: Task<String, Never>, target: TextInjector.Target?, context: FocusContext?,
                          dictation: Dictation) {
         self.selection = nil
-        guard prefs.correction, CorrectionModel.allCases.contains(where: \.isDownloaded) || Corrector.shared.state == .ready else {
+        guard prefs.correction, CorrectionModel.allCases.contains(where: \.isDownloaded) || Corrector.shared.isReady
+                || prefs.localModelServer != nil else {
             release(dictation)
             hud.flash(.message(t("改写要用本机大模型：先在 设置 › 通用 › 纠错 里打开并下载", "Rewriting needs the local model: turn on Correction in Settings › General and download it"),
                                symbol: "sparkles"))

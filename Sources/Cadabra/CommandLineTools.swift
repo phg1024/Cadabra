@@ -12,6 +12,8 @@ import SwiftUI
 ///   Cadabra --microphones             lists the inputs and the one a recording would use
 ///   Cadabra --record <seconds> <out.wav> [microphone UID]   records like the hotkey does
 ///   Cadabra --eval-correction <samples.json> [count]   scores the correction model on saved training samples
+///   (the commands that correct use a local model server instead with CADABRA_LLM_SERVER=<address>
+///   [CADABRA_LLM_SERVER_MODEL=<name>])
 ///   Cadabra --word-memory-study [training folder] [out.json]   the word memory's study on saved training samples,
 ///                                      as the app runs it now and then (prints the report; the JSON to out.json)
 ///   Cadabra --speech-check <a.wav> [...]   the model's tags, reading and sureness per file (CADABRA_HEAD=<s>: the start only)

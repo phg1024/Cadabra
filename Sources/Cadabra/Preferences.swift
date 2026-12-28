@@ -212,6 +212,15 @@ final class Preferences: ObservableObject {
     /// Read the text around the cursor (`FocusContext`) for the decoder and the correction model.
     @Published var useContext: Bool { didSet { defaults.set(useContext, forKey: "useContext") } }
     @Published var correctionModel: CorrectionModel { didSet { defaults.set(correctionModel.rawValue, forKey: "correctionModel") } }
+    /// Use an OpenAI-compatible model server on this Mac while it's running (`LocalModelServer`), at this address.
+    @Published var correctionServer: Bool { didSet { defaults.set(correctionServer, forKey: "correctionServer") } }
+    @Published var correctionServerAddress: String { didSet { defaults.set(correctionServerAddress, forKey: "correctionServerAddress") } }
+    /// Empty: the first model the server lists.
+    @Published var correctionServerModel: String { didSet { defaults.set(correctionServerModel, forKey: "correctionServerModel") } }
+    /// The server to use, when that's on and the address makes sense.
+    var localModelServer: LocalModelServer? {
+        correctionServer ? LocalModelServer(address: correctionServerAddress, model: correctionServerModel) : nil
+    }
     @Published var autoPaste: Bool { didSet { defaults.set(autoPaste, forKey: "autoPaste") } }
     @Published var restoreClipboard: Bool { didSet { defaults.set(restoreClipboard, forKey: "restoreClipboard") } }
     @Published var dropTrailingPeriod: Bool { didSet { defaults.set(dropTrailingPeriod, forKey: "dropTrailingPeriod") } }
@@ -283,6 +292,9 @@ final class Preferences: ObservableObject {
         hotwords = defaults.object(forKey: "hotwords") as? Bool ?? true
         useContext = defaults.object(forKey: "useContext") as? Bool ?? true
         correctionModel = CorrectionModel(saved: defaults.string(forKey: "correctionModel") ?? "") ?? .recommended
+        correctionServer = defaults.bool(forKey: "correctionServer")
+        correctionServerAddress = defaults.string(forKey: "correctionServerAddress") ?? LocalModelServer.defaultAddress
+        correctionServerModel = defaults.string(forKey: "correctionServerModel") ?? ""
         autoPaste = defaults.object(forKey: "autoPaste") as? Bool ?? true
         restoreClipboard = defaults.object(forKey: "restoreClipboard") as? Bool ?? true
         dropTrailingPeriod = defaults.object(forKey: "dropTrailingPeriod") as? Bool ?? false
