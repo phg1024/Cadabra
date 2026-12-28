@@ -346,6 +346,31 @@ final class AppModel: ObservableObject {
             && target?.terminal != true && trusted
     }
 
+    /// The bar goes just above the text being written into, found once as the recording starts. Where the focused
+    /// element isn't an input box (or there is none), the window's only input box is looked for in the background,
+    /// and the bar moves there if the same recording is still on.
+    private func placeBar() {
+        hud.anchor = nil
+        guard prefs.barNearText else { return }
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+        let found = TextInjector.barAnchor()
+        hud.anchor = found.rect
+        guard found.rect == nil, let pid = TextInjector.frontmostPID() else {
+            return log.notice("bar \(found.note, privacy: .public) in \(app, privacy: .public)")
+        }
+        let started = recordingStart
+        Task { [weak self] in
+            let input = await Task.detached(priority: .userInitiated) { TextInjector.onlyInput(pid: pid) }.value
+            guard let self, self.recordingStart == started, self.hud.anchor == nil else { return }
+            if let input, let rect = TextInjector.appKitRect(input) {
+                log.notice("bar above the window's only input box at \(TextInjector.describe(input), privacy: .public) in \(app, privacy: .public) (\(found.note, privacy: .public))")
+                self.hud.move(to: rect)
+            } else {
+                log.notice("bar at the bottom of the screen: \(found.note, privacy: .public), and no single input box in \(app, privacy: .public)'s window")
+            }
+        }
+    }
+
     private func start(mode: Mode) -> Bool {
         guard micStatus == .authorized else {
             requestMicrophone()
@@ -356,8 +381,8 @@ final class AppModel: ObservableObject {
         EditWatcher.shared.finish()
         if prefs.correction { Corrector.shared.wake() }
         selection = mode == .rewrite ? Task { await TextInjector.selection() } : nil
-        hud.anchor = prefs.barNearText ? TextInjector.caretRect() : nil
         recordingStart = Date()
+        placeBar()
         previewStarted = false
         // Into the field only when nothing earlier is still on its way there (the core checks that), and not on
         // another computer's screen, where typed keys may not arrive as typed and the field can't be read.

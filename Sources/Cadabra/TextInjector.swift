@@ -142,13 +142,13 @@ enum TextInjector {
         return await ClipboardSwap.general.copySelection() ?? ""
     }
 
-    /// Where the text is going on screen (AppKit coordinates): the line with the caret, or failing that a
-    /// field small enough to stand for it (not a whole editor). Nil when the app doesn't say.
+    /// Where the recording bar goes (AppKit coordinates): the line with the caret, or failing that a field small
+    /// enough to stand for it (not a whole editor). Nil when the app doesn't say; `note` says what was found, for the log.
     @MainActor
-    static func caretRect() -> NSRect? {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid(),
-              let element = focusedElement() else { return nil }
-        var rect: CGRect?
+    static func barAnchor() -> (rect: NSRect?, note: String) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() else { return (nil, "Cadabra is in front") }
+        guard let element = focusedElement() else { return (nil, "no focused element") }
+        var text: CGRect?
         var range: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success,
            let range, CFGetTypeID(range) == AXValueGetTypeID() {
@@ -161,23 +161,72 @@ enum TextInjector {
                     if AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, value, &bounds) == .success,
                        let bounds, CFGetTypeID(bounds) == AXValueGetTypeID() {
                         var b = CGRect.zero
-                        if AXValueGetValue(bounds as! AXValue, .cgRect, &b), b.height > 0 { rect = b }
+                        if AXValueGetValue(bounds as! AXValue, .cgRect, &b) { text = b }
                     }
                 }
             }
         }
-        if rect == nil {
-            var position: CFTypeRef?, size: CFTypeRef?
-            var p = CGPoint.zero, s = CGSize.zero
-            if AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
-               AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
-               let position, let size, AXValueGetValue(position as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s),
-               s.height > 0, s.height <= 240 {
-                rect = CGRect(origin: p, size: s)
-            }
+        let field = frame(of: element)
+        guard let anchor = BarAnchor.pick(text: text, field: field) else {
+            return (nil, "the focused \(role(of: element)) isn't an input box (\(field.map(describe) ?? "no frame"))")
         }
-        // Accessibility counts from the top of the main screen; AppKit from the bottom.
-        guard let rect, let main = NSScreen.screens.first else { return nil }
+        guard let rect = appKitRect(anchor.rect) else { return (nil, "\(anchor.source.rawValue) is off the screens") }
+        return (rect, "above \(anchor.source.rawValue) at \(describe(anchor.rect))")
+    }
+
+    /// The only input box in the front window of `pid` (accessibility coordinates), when it has exactly one: for when the
+    /// focused element isn't one. Searches the window (about 1,000 elements in the Claude app, 50 ms): off the main thread.
+    nonisolated static func onlyInput(pid: pid_t) -> CGRect? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        let inputRoles: Set<String> = [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole, "AXSearchField"]
+        var inputs: [CGRect] = []
+        var stack = [window as! AXUIElement]
+        var looked = 0
+        while let element = stack.popLast(), looked < FocusMemory<AXUIElement>.limit {
+            looked += 1
+            var values: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, [kAXRoleAttribute, kAXChildrenAttribute] as CFArray, [], &values) == .success,
+                  let list = values as? [Any], list.count == 2 else { continue }
+            if let role = list[0] as? String, inputRoles.contains(role) {
+                var settable = DarwinBoolean(false)
+                if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue,
+                   let rect = frame(of: element) {
+                    inputs.append(rect)
+                    if inputs.count > 1 && inputs.filter(BarAnchor.isBox).count > 1 { return nil }
+                }
+            }
+            stack.append(contentsOf: ((list[1] as? [AXUIElement]) ?? []).reversed())
+        }
+        return BarAnchor.onlyInput(inputs)?.rect
+    }
+
+    nonisolated static func frame(of element: AXUIElement) -> CGRect? {
+        var position: CFTypeRef?, size: CFTypeRef?
+        var p = CGPoint.zero, s = CGSize.zero
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s) else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+
+    private static func role(of element: AXUIElement) -> String {
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success ? (role as? String ?? "element") : "element"
+    }
+
+    nonisolated static func describe(_ rect: CGRect) -> String {
+        "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+    }
+
+    /// Accessibility counts from the top of the main screen; AppKit from the bottom. Nil when it's on no screen.
+    @MainActor
+    static func appKitRect(_ rect: CGRect) -> NSRect? {
+        guard let main = NSScreen.screens.first else { return nil }
         let flipped = NSRect(x: rect.minX, y: main.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
         return NSScreen.screens.contains { $0.frame.intersects(flipped) } ? flipped : nil
     }

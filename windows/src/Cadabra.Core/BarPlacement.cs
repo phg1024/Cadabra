@@ -3,7 +3,7 @@ using System.Drawing;
 namespace Cadabra;
 
 /// <summary>
-/// Where the recording bar goes: just above the text being written into, as on the Mac (TextInjector.caretRect,
+/// Where the recording bar goes: just above the text being written into, as on the Mac (TextInjector.barAnchor,
 /// HUD.origin), found once when the recording starts; at the bottom of the screen when the app doesn't say.
 /// </summary>
 public static class BarPlacement

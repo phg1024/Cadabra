@@ -32,6 +32,12 @@ final class HUDController {
     /// The bar inside the panel: its bottom edge and height (see HUDView).
     private static let barBottom: CGFloat = 14, barHeight: CGFloat = 46, gap: CGFloat = 8
 
+    /// A place found after the bar was put up: it moves there.
+    func move(to anchor: NSRect) {
+        self.anchor = anchor
+        if let panel, panel.isVisible { place(panel) }
+    }
+
     func show(_ kind: HUDState.Kind) {
         hideWork?.cancel()
         generation += 1
