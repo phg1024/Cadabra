@@ -117,6 +117,9 @@ final class StubServer: @unchecked Sendable {
     private let listener: NWListener
     private let handle: @Sendable (String, String, Data) -> (Int, String)
     private let lock = NSLock()
+    /// Its own queue: a serial one gets a thread even while the whole suite keeps the shared ones busy
+    /// (on `queue` the stub could go unanswered until the client gave up).
+    private let queue = DispatchQueue(label: "StubServer")
     private var count = 0
     var requests: Int { lock.withLock { count } }
     var port: UInt16 { listener.port?.rawValue ?? 0 }
@@ -134,14 +137,14 @@ final class StubServer: @unchecked Sendable {
                 guard case .ready = state else { return }
                 once.withLock { if !resumed { resumed = true; ready.resume() } }
             }
-            listener.start(queue: .global())
+            listener.start(queue: queue)
         }
     }
 
     func stop() { listener.cancel() }
 
     private func serve(_ connection: NWConnection) {
-        connection.start(queue: .global())
+        connection.start(queue: queue)
         receive(connection, Data())
     }
 
