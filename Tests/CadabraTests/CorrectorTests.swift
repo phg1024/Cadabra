@@ -21,6 +21,15 @@ struct CorrectorTests {
         #expect(!Corrector.rests(modelBytes: 3 * gb, memory: 16 * gb))     // the 4B model stays even on 16 GB
     }
 
+    @Test func besideAnAnsweringServerTheBuiltInModelRests() {
+        let gb: UInt64 = 1 << 30
+        // Loaded while the local server was away, it doesn't stay once the server answers again.
+        #expect(Corrector.rests(modelBytes: 36 * gb, memory: 128 * gb, serverAnswering: true))
+        #expect(Corrector.rests(modelBytes: 3 * gb, memory: 16 * gb, serverAnswering: true))
+        // A server that isn't answering leaves it as before: it is the one doing the correcting.
+        #expect(!Corrector.rests(modelBytes: 36 * gb, memory: 128 * gb, serverAnswering: false))
+    }
+
     @Test func theBiggestModelThatFitsIsRecommended() {
         let gb: UInt64 = 1 << 30
         #expect(CorrectionModel.recommended(memory: 128 * gb) == .qwen4A3B)

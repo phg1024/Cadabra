@@ -121,9 +121,11 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
 
     /// Only a model that takes more than a third of the memory is put to rest: loading many GB again
     /// stalls the whole Mac for seconds, just when the user starts talking, which is worth avoiding
-    /// wherever the memory can be spared.
-    static func rests(modelBytes: UInt64, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Bool {
-        modelBytes > memory / 3
+    /// wherever the memory can be spared. Beside a local server that is answering, the built-in model is only
+    /// the fallback and rests whatever its size (else one loaded while the server was away stays for good).
+    static func rests(modelBytes: UInt64, memory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+                      serverAnswering: Bool = false) -> Bool {
+        serverAnswering || modelBytes > memory / 3
     }
 
     private let queue = DispatchQueue(label: "Cadabra.llm", qos: .userInitiated)
@@ -267,9 +269,16 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     /// Main thread.
     func scheduleRest() {
         rest?.cancel()
-        guard let wanted, Self.rests(modelBytes: UInt64(wanted.bytes)) else { return }
+        guard let wanted else { return }
+        let bytes = UInt64(wanted.bytes)
+        // With a local server set, it is looked at again when the time is up: the model rests if the server is
+        // answering then, and else waits another while.
+        guard Self.rests(modelBytes: bytes) || serverLock.withLock({ server }) != nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.state == .ready else { return }
+            guard Self.rests(modelBytes: bytes, serverAnswering: self.serverLock.withLock({ self.serverStatus }) != nil) else {
+                return self.scheduleRest()
+            }
             self.state = .resting
             self.queue.async { self.unload() }
         }
