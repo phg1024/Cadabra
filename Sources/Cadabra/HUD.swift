@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+import os
+
+private let log = Logger(subsystem: "com.peihongguo.Cadabra", category: "dictation")
 
 final class HUDState: ObservableObject {
     enum Kind: Equatable {
@@ -63,11 +66,18 @@ final class HUDController {
         hideWork?.cancel()
         generation += 1
         state.kind = kind
-        guard let panel = panel ?? makePanel() else { return }
+        guard var panel = panel ?? makePanel() else { return }
         place(panel)
         if !panel.isVisible || panel.alphaValue < 1 {
             if !panel.isVisible { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            if let fresh = Self.onActiveSpace(panel, make: { [weak self] in self?.makePanel() }) {
+                log.info("bar: the old window wasn't on this space (an app went full screen since), a new one")
+                panel = fresh
+                place(panel)
+                panel.alphaValue = 0
+                panel.orderFrontRegardless()
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.15
                 panel.animator().alphaValue = 1
@@ -99,16 +109,34 @@ final class HUDController {
         })
     }
 
-    private func makePanel() -> NSPanel? {
-        guard let model else { return nil }
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+    /// A window joins the spaces there are when it's made: a space made later (an app going full screen) doesn't
+    /// get it, however it's ordered in. So a window that comes up off the active space is put away, and the new
+    /// one `make` gives is returned in its place (nil: the window is where it should be).
+    static func onActiveSpace(_ panel: NSWindow, isOnActiveSpace: (NSWindow) -> Bool = { $0.isOnActiveSpace },
+                              make: () -> NSPanel?) -> NSPanel? {
+        guard !isOnActiveSpace(panel), let fresh = make() else { return nil }
+        panel.orderOut(nil)
+        panel.contentView = nil
+        return fresh
+    }
+
+    /// The bar's window, without its content: click-through, above other apps' windows, on every space.
+    static func makeWindow() -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.level = .statusBar
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }
+
+    private func makePanel() -> NSPanel? {
+        guard let model else { return nil }
+        let panel = Self.makeWindow()
         panel.contentView = NSHostingView(rootView: HUDView()
             .environmentObject(state)
             .environmentObject(model)
