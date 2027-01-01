@@ -208,12 +208,79 @@ fn english_words(s: &str) -> Vec<String> {
     out
 }
 
-/// Words the user has corrected to, most made first, for the correction model's vocabulary.
+/// A word the user has corrected to, with every way it was misheard.
+struct Term {
+    word: String,
+    count: u32,
+    last_seen: f64,
+    /// The heard sides of its fixes, in lower case.
+    heard: Vec<String>,
+    /// The count of the fix its spelling comes from.
+    spelled_by: u32,
+}
+
+/// The words the user has corrected to, each once however many ways it was misheard (A站, A证 → Agent), most
+/// corrected first, then the latest. A single Chinese character says nothing on its own (液) and is left out.
+fn ranked(fixes: &[Fix]) -> Vec<Term> {
+    let mut terms: Vec<Term> = Vec::new();
+    for fix in fixes {
+        let meant = text::trim_blanks(&fix.core().1).to_string();
+        if meant.is_empty() || (meant.chars().count() == 1 && !meant.is_ascii()) {
+            continue;
+        }
+        // With the neighbour kept for context: 站 alone is in too many sentences, A站 isn't.
+        let heard = fix.heard.to_lowercase();
+        match terms.iter_mut().find(|t| t.word.to_lowercase() == meant.to_lowercase()) {
+            Some(term) => {
+                term.count += fix.count;
+                term.last_seen = term.last_seen.max(fix.last_seen);
+                if !term.heard.contains(&heard) {
+                    term.heard.push(heard);
+                }
+                if fix.count > term.spelled_by {
+                    (term.word, term.spelled_by) = (meant, fix.count);
+                }
+            }
+            None => terms.push(Term { word: meant, count: fix.count, last_seen: fix.last_seen, heard: vec![heard], spelled_by: fix.count }),
+        }
+    }
+    terms.sort_by(|a, b| b.count.cmp(&a.count).then(b.last_seen.total_cmp(&a.last_seen)));
+    terms
+}
+
+/// Words the user has corrected to: most corrected first, then the latest.
 pub fn terms(fixes: &[Fix]) -> Vec<String> {
-    let mut sorted: Vec<&Fix> = fixes.iter().collect();
-    sorted.sort_by_key(|a| std::cmp::Reverse(a.count));
-    let mut seen = HashSet::new();
-    sorted.into_iter().map(|f| f.core().1).filter(|m| seen.insert(m.clone())).collect()
+    ranked(fixes).into_iter().map(|t| t.word).collect()
+}
+
+/// About how much of the prompt the learned words may take: characters of the list. Every one is read with every
+/// dictation, and a longer list measured no better (2026-12: 38 words vs 83), only slower.
+pub const VOCABULARY_BUDGET: usize = 250;
+
+/// The vocabulary the correction model is given for `text`: the user's own, then the words they corrected to
+/// while the list is under `budget` characters (most corrected first, so the list stays the same from one
+/// dictation to the next), then any further word whose misheard form is in `text`, however far down it is.
+pub fn vocabulary(user: &str, fixes: &[Fix], text: &str, budget: usize) -> String {
+    let mut out = vocabulary_terms(user);
+    let mut seen: HashSet<String> = out.iter().map(|w| w.to_lowercase()).collect();
+    let mut length: usize = out.iter().map(|w| w.chars().count() + 2).sum();
+    let lower = text.to_lowercase();
+    let mut later = Vec::new();
+    for term in ranked(fixes) {
+        if seen.contains(&term.word.to_lowercase()) {
+            continue;
+        }
+        if length + term.word.chars().count() + 2 <= budget {
+            length += term.word.chars().count() + 2;
+            seen.insert(term.word.to_lowercase());
+            out.push(term.word);
+        } else if term.heard.iter().any(|h| !h.is_empty() && lower.contains(h.as_str())) {
+            seen.insert(term.word.to_lowercase());
+            later.push(term.word);
+        }
+    }
+    out.extend(later);
+    out.join(", ")
 }
 
 /// The user's vocabulary setting as a list: commas, 、, semicolons or new lines (\n or \r\n) between the terms.

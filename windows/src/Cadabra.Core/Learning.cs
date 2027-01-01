@@ -159,6 +159,13 @@ public sealed class LearnedFixes
     public List<string> Terms => Strings(CoreLib.Text(new JsonObject { ["op"] = "learnedTerms", ["fixes"] = Json() }));
 
     /// <summary>
+    /// The vocabulary the correction model is given for <paramref name="text"/>: the user's own, then the words they
+    /// corrected to, as many as fit (most corrected first), and any further one whose misheard form is in the text.
+    /// </summary>
+    public string Vocabulary(string user, string text) =>
+        CoreLib.Text(new JsonObject { ["op"] = "correctionVocabulary", ["vocabulary"] = user, ["fixes"] = Json(), ["text"] = text })?.GetValue<string>() ?? user;
+
+    /// <summary>
     /// Words the corrector must leave where they are: the user's vocabulary and what they corrected to,
     /// except what a fix of theirs says to change.
     /// </summary>

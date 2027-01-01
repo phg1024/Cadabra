@@ -330,7 +330,7 @@ internal sealed class AppController : IDisposable
                 // Waits for the model even while it loads: the user asked for English. Corrects first, exactly as
                 // without translation, then translates the corrected sentence (or types it, if that fails).
                 hud.ShowWorking(S.T($"正在翻译：{recognized}", $"Translating: {recognized}"));
-                var vocabulary = string.Join(", ", new[] { Prefs.Vocabulary }.Concat(Learned.Terms.Take(30)).Where(s => s.Length > 0));
+                var vocabulary = Learned.Vocabulary(Prefs.Vocabulary, recognized);
                 var clock = Stopwatch.StartNew();
                 var english = await EnglishDictation.MakeAsync(recognized,
                     ready: () => Corrector.Shared.ReadyAsync(cancel.Token),
@@ -344,7 +344,7 @@ internal sealed class AppController : IDisposable
             {
                 if (Corrector.Shared.IsReady)
                 {
-                    var vocabulary = string.Join(", ", new[] { Prefs.Vocabulary }.Concat(Learned.Terms.Take(30)).Where(s => s.Length > 0));
+                    var vocabulary = Learned.Vocabulary(Prefs.Vocabulary, recognized);
                     var clock = Stopwatch.StartNew();
                     try
                     {

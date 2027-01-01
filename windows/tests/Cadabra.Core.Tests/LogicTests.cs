@@ -34,6 +34,17 @@ public class LearnedFixesTests
     }
 
     [Fact]
+    public void AWordMisheardTwoWaysGoesIntoTheVocabularyOnce()
+    {
+        var learned = new LearnedFixes(null);
+        learned.Learn("请A站帮忙", "请Agent帮忙");
+        learned.Learn("两个A证一起", "两个Agent一起");
+        Assert.Equal(2, learned.Fixes.Count);
+        Assert.Equal("Bambu, Agent", learned.Vocabulary("Bambu", "好"));
+        Assert.Equal("Agent", learned.Vocabulary("", "好"));
+    }
+
+    [Fact]
     public void RewordingIsNotLearned()
     {
         var learned = new LearnedFixes(null);

@@ -300,6 +300,9 @@ const MAX_CELLS: usize = 400_000;
 /// The word substitutions between what was typed and what the user turned it into. Substitutions only:
 /// added or deleted words are the user writing more, not fixing a mishearing. Nothing at all when the edit
 /// looks like a rewrite rather than a fix.
+/// Characters that make no word with the one next to them: particles, measure words, pronouns and the like.
+const LIGHT: &str = "的了个让这那一把被给在是就都也和很太再又还着地得吗呢吧啊呀么我你他她它";
+
 pub fn fixes(typed: &str, edited: &str) -> Vec<(String, String)> {
     let (a, b) = (tokens(typed), tokens(edited));
     if typed == edited || a.is_empty() || a.len() * b.len() > MAX_CELLS {
@@ -338,13 +341,17 @@ pub fn fixes(typed: &str, edited: &str) -> Vec<(String, String)> {
         }
         let (mut removed, mut added) = (hunk.removed, hunk.added);
         let (mut start, mut end) = (hunk.start, hunk.start + removed.len());
-        // A single Chinese character means little on its own (道 → 岛); keep a neighbour for context (大道 → 大岛).
+        // A single Chinese character means little on its own (道 → 岛); keep a neighbour for context (大道 → 大岛),
+        // the one after it when the one before is a particle or the like (的页面 → 页面, not 的页).
         loop {
             let joined = removed.concat();
             if length(&joined) >= 2 || is_word(&joined) {
                 break;
             }
-            if start > 0 && !is_space(&a[start - 1]) {
+            let before = start > 0 && !is_space(&a[start - 1]);
+            let after = end < a.len() && !is_space(&a[end]);
+            let light = |t: &str| t.chars().count() == 1 && LIGHT.contains(t);
+            if before && !(after && light(&a[start - 1]) && !light(&a[end])) {
                 start -= 1;
                 removed.insert(0, a[start].clone());
                 added.insert(0, a[start].clone());

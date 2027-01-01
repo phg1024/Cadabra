@@ -551,7 +551,7 @@ final class AppModel: ObservableObject {
                     // Waits for the model even while it loads: the user asked for English. Corrects first, exactly as
                     // without translation, then translates the corrected sentence (or types it, if that fails).
                     hud.show(.thinking(t("正在翻译：\(recognized)", "Translating: \(recognized)")))
-                    let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
+                    let vocabulary = learned.vocabulary(prefs.vocabulary, for: recognized)
                     let began = Date()
                     let english = await EnglishDictation.make(recognized, ready: {
                         try await Corrector.shared.ready()
@@ -568,7 +568,7 @@ final class AppModel: ObservableObject {
                     log.notice("recognized in \(Int(transcript.latency * 1000)) ms, corrected (changed: \(corrected.map { $0 != recognized } ?? false)) and translated in \(Int(Date().timeIntervalSince(began) * 1000)) ms\(untranslated ? " (failed, kept in Chinese)" : "")")
                 } else if prefs.correction, !recognized.isEmpty {
                     if Corrector.shared.isReady {
-                        let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
+                        let vocabulary = learned.vocabulary(prefs.vocabulary, for: recognized)
                         let began = Date()
                         Corrector.shared.scheduleRest()
                         corrected = try? await Corrector.shared.correct(recognized, vocabulary: vocabulary, learned: learned.hints(for: recognized).adding(transcript.hints),

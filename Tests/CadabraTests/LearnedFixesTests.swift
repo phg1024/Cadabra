@@ -28,6 +28,15 @@ struct LearnedFixesTests {
         #expect(learned.keep(vocabulary: "Bambu") == ["Bambu", "Java"])
     }
 
+    @Test func aWordMisheardTwoWaysGoesIntoTheVocabularyOnce() {
+        let learned = LearnedFixes(url: nil)
+        learned.learn(typed: "请A站帮忙", edited: "请Agent帮忙")
+        learned.learn(typed: "两个A证一起", edited: "两个Agent一起")
+        #expect(learned.fixes.count == 2)
+        #expect(learned.vocabulary("Bambu", for: "好") == "Bambu, Agent")
+        #expect(learned.vocabulary("", for: "好") == "Agent")
+    }
+
     @Test func rewordingIsNotLearned() {
         let learned = LearnedFixes(url: nil)
         #expect(learned.learn(typed: "我们用电脑来做", edited: "我们用手机来做").isEmpty)

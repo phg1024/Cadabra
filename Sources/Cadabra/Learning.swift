@@ -147,6 +147,12 @@ final class LearnedFixes: ObservableObject {
         Core.text(["op": "learnedTerms", "fixes": fixes.map(\.json)]) as? [String] ?? []
     }
 
+    /// The vocabulary the correction model is given for `text`: the user's own, then the words they corrected
+    /// to, as many as fit (most corrected first), and any further one whose misheard form is in `text`.
+    func vocabulary(_ user: String, for text: String) -> String {
+        Core.text(["op": "correctionVocabulary", "vocabulary": user, "fixes": fixes.map(\.json), "text": text]) as? String ?? user
+    }
+
     /// Words the corrector must leave where they are: the user's vocabulary and what they corrected to,
     /// except what a fix of theirs says to change.
     func keep(vocabulary: String) -> [String] {

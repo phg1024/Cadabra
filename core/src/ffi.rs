@@ -432,13 +432,17 @@ pub fn text_op(request: &Value) -> Result<Value, String> {
         "learnedHotwords" => json!(learned::hotwords(&fixes()?)),
         "memoryWords" => json!(learned::memory_words(&fixes()?)),
         "learnedTerms" => json!(learned::terms(&fixes()?)),
+        "correctionVocabulary" => {
+            let budget = request.get("budget").and_then(Value::as_u64).map_or(learned::VOCABULARY_BUDGET, |b| b as usize);
+            json!(learned::vocabulary(o("vocabulary"), &fixes()?, o("text"), budget))
+        }
         "keep" => json!(learned::keep(&fixes()?, s("vocabulary")?)),
         "vocabularyTerms" => json!(learned::vocabulary_terms(s("vocabulary")?)),
         "fixCore" => json!(learned::core(s("heard")?, s("meant")?)),
         "describeFixes" => json!(fixes()?.iter().map(|f| json!({
             "core": f.core(), "confirmed": f.confirmed(), "applies": f.applies(), "soundsAlike": f.sounds_alike()
         })).collect::<Vec<_>>()),
-        "correctPrompt" => prompt(corrector::correct_prompt(s("text")?, o("vocabulary"), o("sure"), o("once"), o("before"), o("after"))),
+        "correctPrompt" => prompt(corrector::correct_prompt(s("text")?, o("vocabulary"), o("sure"), o("once"), o("before"), o("after"), o("instructions"))),
         "translatePrompt" => prompt(corrector::translate_prompt(s("text")?, o("vocabulary"), o("sure"), o("before"), o("after"))),
         "rewritePrompt" => prompt(corrector::rewrite_prompt(o("selection"), s("instruction")?, o("before"), o("after"))),
         "qwenFourPrompt" => json!(corrector::qwen_four_prompt(s("system")?, s("user")?)),

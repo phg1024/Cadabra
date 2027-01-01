@@ -497,6 +497,11 @@ final class Corrector: NSObject, ObservableObject, @unchecked Sendable {
     private static func prompt(_ op: String, _ request: [String: String], _ around: FocusContext?) -> (String, String) {
         var request: [String: Any] = request
         request["op"] = op
+        // To try other instructions without building the app: a text file in place of the built-in ones.
+        if op == "correctPrompt", let path = ProcessInfo.processInfo.environment["CADABRA_CORRECT_INSTRUCTIONS"],
+           let instructions = try? String(contentsOfFile: path, encoding: .utf8) {
+            request["instructions"] = instructions
+        }
         request["before"] = around?.before ?? ""
         request["after"] = around?.after ?? ""
         let parts = Core.text(request) as? [String: String]

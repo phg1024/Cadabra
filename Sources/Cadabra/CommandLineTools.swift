@@ -225,23 +225,36 @@ enum CommandLineTools {
         }
         if let count { samples = Array(samples.suffix(count)) }
         do { try Corrector.shared.loadForCommandLine(.recommended) } catch { print("correction model: \(error.localizedDescription)"); exit(1) }
-        let prefs = Preferences.shared, learned = LearnedFixes.shared
-        let vocabulary = ([prefs.vocabulary] + learned.terms.prefix(30)).filter { !$0.isEmpty }.joined(separator: ", ")
-        var right: [String: Int] = [:], total: [String: Int] = [:], seconds = 0.0
+        // CADABRA_VOCABULARY in place of the user's vocabulary, CADABRA_LEARNED_FILE in place of their learned
+        // fixes (say, only those learned before the samples were recorded), to compare ways of choosing words.
+        let environment = ProcessInfo.processInfo.environment
+        let user = environment["CADABRA_VOCABULARY"] ?? Preferences.shared.vocabulary
+        let learned = environment["CADABRA_LEARNED_FILE"].map { LearnedFixes(url: URL(fileURLWithPath: $0)) } ?? LearnedFixes.shared
+        let exact = environment["CADABRA_VOCABULARY_EXACT"]   // the whole list as given, no learned words added
+        let throughServer = environment["CADABRA_LLM_SERVER"] != nil
+        var right: [String: Int] = [:], total: [String: Int] = [:], seconds = 0.0, serverFailures = 0
         for sample in samples {
-            let done = DispatchSemaphore(value: 0)
             var result = sample.recognized
-            Task.detached {
-                let began = Date()
-                if let fixed = try? await Corrector.shared.correct(sample.recognized, vocabulary: vocabulary,
-                                                                   learned: learned.hints(for: sample.recognized),
-                                                                   keep: learned.keep(vocabulary: prefs.vocabulary)) {
-                    result = fixed
+            for attempt in 0..<2 {
+                let done = DispatchSemaphore(value: 0)
+                Task.detached {
+                    let began = Date()
+                    if let fixed = try? await Corrector.shared.correct(sample.recognized, vocabulary: exact ?? learned.vocabulary(user, for: sample.recognized),
+                                                                       learned: learned.hints(for: sample.recognized),
+                                                                       keep: learned.keep(vocabulary: user)) {
+                        result = fixed
+                    }
+                    seconds += Date().timeIntervalSince(began)
+                    done.signal()
                 }
-                seconds += Date().timeIntervalSince(began)
-                done.signal()
+                done.wait()
+                // A server that failed once is taken as gone; ask it again, and this sample again, rather than
+                // scoring the rest uncorrected.
+                guard throughServer, !Corrector.shared.serverReady else { break }
+                serverFailures += 1
+                do { try Corrector.shared.loadForCommandLine(.recommended) } catch { print("server gone: \(error.localizedDescription)"); exit(1) }
+                if attempt == 1 { print("server failed twice on one sample, scored uncorrected") }
             }
-            done.wait()
             let kind = sample.label.rawValue
             total[kind, default: 0] += 1
             if result == sample.text {
@@ -252,6 +265,7 @@ enum CommandLineTools {
         }
         for kind in total.keys.sorted() { print("\(kind): \(right[kind, default: 0]) of \(total[kind]!) right") }
         print(String(format: "%d samples, %.0f ms each on average", samples.count, seconds / Double(max(samples.count, 1)) * 1000))
+        if serverFailures > 0 { print("the server failed \(serverFailures) times (asked again each time)") }
         Corrector.shared.shutDown()
     }
 
